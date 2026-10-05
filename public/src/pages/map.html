@@ -132,7 +132,10 @@
 </ul>
         <p class="map-legend-note" id="zoomHint">Zoom in for claim boundaries</p>
 <div class="map-disclaimer-short" style="border-top: 1px solid rgba(200, 170, 60, 0.35); margin-top: 8px; padding-top: 8px;">
-  <strong>ⓘ Map Disclaimer</strong>
+  <button type="button" id="mapDisclaimerBtn"
+        style="background:none; border:0; padding:0; color:inherit; font:inherit; font-weight:700; cursor:pointer; text-decoration:underline;">
+  ⓘ Map Disclaimer
+</button>
   <p class="map-legend-note">
     For informational purposes only. Verify data with original sources.
   </p>
@@ -141,6 +144,58 @@
       </div>
     </div>
   </main>
+    <!-- Map disclaimer modal -->
+  <div id="mapDisclaimerModal"
+       style="display:none; position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,0.72); align-items:center; justify-content:center; padding:20px;"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="mapDisclaimerTitle">
+
+    <div style="background:#151513; border:1px solid rgba(200,170,60,0.45); border-radius:10px; padding:24px; max-width:650px; width:100%; max-height:80vh; overflow-y:auto; color:#e8e5dc;">
+
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:20px;">
+        <h2 id="mapDisclaimerTitle" style="margin:0 0 18px;">Map Disclaimer</h2>
+
+        <button type="button" id="mapDisclaimerClose"
+                aria-label="Close map disclaimer"
+                style="background:none; border:0; color:#e8e5dc; font-size:24px; cursor:pointer; line-height:1;">
+          ×
+        </button>
+      </div>
+
+      <p>
+        Information displayed on the NSPA Digital Hub map is provided for
+        general informational purposes only. Publicly available datasets
+        displayed on the map are sourced from government and other public
+        sources, while project and company information may be provided by
+        NSPA members.
+      </p>
+
+      <p>
+        While NSPA aims to provide useful and current information, data may
+        be incomplete, outdated, or contain errors. Users should independently
+        verify mineral tenure, land status, project boundaries, company
+        information, and other data with the appropriate original or official
+        source before making decisions or taking action.
+      </p>
+
+      <p>
+        NSPA makes no representation or warranty as to the accuracy,
+        completeness, or currency of the information displayed.
+      </p>
+
+      <h3 style="margin-top:24px;">Data Sources</h3>
+
+      <p>
+        Map layers may incorporate publicly available information from the
+        Province of Nova Scotia and other public data providers. Member project
+        information is submitted or maintained by NSPA members. Users should
+        consult the original data provider for authoritative and current
+        information.
+      </p>
+
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -150,5 +205,39 @@
   <script src="/modules/portal.js"></script>
   <script src="/modules/maplayers.js"></script>
   <script src="/modules/map.js"></script>
+  <script>
+  (() => {
+    const button = document.getElementById('mapDisclaimerBtn');
+    const modal = document.getElementById('mapDisclaimerModal');
+    const closeButton = document.getElementById('mapDisclaimerClose');
+
+    if (!button || !modal || !closeButton) return;
+
+    function openDisclaimer() {
+      modal.style.display = 'flex';
+      closeButton.focus();
+    }
+
+    function closeDisclaimer() {
+      modal.style.display = 'none';
+      button.focus();
+    }
+
+    button.addEventListener('click', openDisclaimer);
+    closeButton.addEventListener('click', closeDisclaimer);
+
+    modal.addEventListener('click', event => {
+      if (event.target === modal) {
+        closeDisclaimer();
+      }
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && modal.style.display === 'flex') {
+        closeDisclaimer();
+      }
+    });
+  })();
+</script>
 </body>
 </html>
