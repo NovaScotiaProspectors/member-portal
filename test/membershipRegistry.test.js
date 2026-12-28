@@ -5,9 +5,16 @@ const { preparePayment, paidYear, createMembershipRegistry } = require('../serve
 const payment = {
   id: 'synthetic-1', email: 'test@example.invalid', plan: 'regular', customerId: 'synthetic-contact',
   payment: { id: 'synthetic-1', status: 'succeeded', type: 'online', currency: 'cad', amount: 3500,
-    refund: null, createdAt: '2026-11-20T16:00:00Z',
-    contact: { firstName: 'Test', lastName: 'Member' },
-    lineItems: [{ quantity: 1, amount: 3500, attendees: [{ email: 'test@example.invalid', firstName: 'Test', lastName: 'Member' }] }] }
+    refund_status: 'none', refunds: [], dispute: null, discount: null, recurring: null,
+    campaign_type: 'ticketing', campaign_category: 'membership',
+    created: Date.parse('2026-12-20T16:00:00Z') / 1000,
+    contact: 'synthetic-contact',
+    buyer: { first_name: 'Test', last_name: 'Member', email: 'test@example.invalid' },
+    items: [{ type: 'ticket', amount: 3500, currency: 'cad', questions: [
+      { question: 'Full Name', type: 'name', answer: 'Test Member' },
+      { question: 'Email', type: 'email', answer: 'test@example.invalid' },
+      { question: 'Member ID', type: 'text', answer: 'synthetic' }
+    ] }] }
 };
 const now = new Date('2026-12-28T12:00:00Z');
 const prepare = p => preparePayment(p, { auto: true, now });
@@ -17,15 +24,32 @@ test('strict one-member payment fixture qualifies for reconciliation', () => {
   assert.equal(preparePayment(payment,{now}).p_candidate, false);
 });
 for (const [label, patch] of [
-  ['multi purchase',{lineItems:[{quantity:2,amount:7000}]}],
-  ['refund',{refund:{amount:3500}}],
-  ['missing refund status',{refund:undefined}],
-  ['missing payment date',{createdAt:undefined}],
+  ['multi purchase',{items:[payment.payment.items[0],payment.payment.items[0]]}],
+  ['bundled quantity',{items:[{...payment.payment.items[0],quantity:2}]}],
+  ['refund',{refund_status:'full',refunds:[{amount:3500}]}],
+  ['partial refund',{refund_status:'partial',refunds:[{amount:100}]}],
+  ['missing refund status',{refund_status:undefined}],
+  ['missing refund list',{refunds:undefined}],
+  ['dispute',{dispute:{status:'open'}}],
+  ['missing dispute',{dispute:undefined}],
+  ['discount',{discount:{amount:100}}],
+  ['recurring',{recurring:{id:'synthetic'}}],
+  ['missing payment date',{created:undefined}],
   ['wrong currency',{currency:'usd'}],
   ['different amount',{amount:5000}],
   ['manual entry',{type:'manual'}],
-  ['missing beneficiary',{lineItems:[{quantity:1,amount:3500}]}],
-  ['future date',{createdAt:'2027-01-01T00:00:00Z'}],
+  ['missing beneficiary',{items:[{type:'ticket',amount:3500,currency:'cad'}]}],
+  ['different beneficiary',{items:[{...payment.payment.items[0],questions:[
+    {question:'Full Name',type:'name',answer:'Other Person'},
+    {question:'Email',type:'email',answer:'test@example.invalid'}
+  ]}]}],
+  ['duplicate beneficiary email',{items:[{...payment.payment.items[0],questions:[
+    ...payment.payment.items[0].questions,{question:'Email',type:'email',answer:'other@example.invalid'}
+  ]}]}],
+  ['extra donation',{items:[payment.payment.items[0],{type:'donation',amount:100}]}],
+  ['status not succeeded',{status:'pending'}],
+  ['unrecognized shape',{items:undefined,lineItems:[{quantity:1,amount:3500}]}],
+  ['future date',{created:Date.parse('2027-01-01T00:00:00Z')/1000}],
   ['mismatched ID',{id:'other'}],
 ]) {
   test(label+' stays in review', () => {
@@ -34,6 +58,11 @@ for (const [label, patch] of [
     assert.equal(result.p_reason,'details_require_review');
   });
 }
+test('synthetic student membership qualifies with explicit matching identity', () => {
+  const student = {...payment,plan:'student',payment:{...payment.payment,amount:1500,
+    items:[{...payment.payment.items[0],amount:1500}]}};
+  assert.equal(prepare(student).p_candidate,true);
+});
 test('payment date, not sign-up date, determines the correct renewal year', () => {
   assert.equal(paidYear(new Date('2026-11-20T16:00:00Z'),false),2027);
   assert.equal(paidYear(new Date('2026-12-20T16:00:00Z'),false),2027);

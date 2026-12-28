@@ -202,3 +202,33 @@ test('a new payment for a deactivated account stays pending staff review', async
   assert.equal(h.calls.activate.length, 0);
   assert.equal(h.settings.size, 0);
 });
+
+test('registry webhook requires a configured signing secret and rejects unsigned requests', async () => {
+  const crypto = require('node:crypto');
+  let verified = 0, captured = 0;
+  const routes = {};
+  const app = { post(path, handler) { routes[path] = handler; } };
+  const context = {
+    zeffy: {configured:true,verifyCompletedWebhook:async()=>{verified++;return {ok:true,id:'synthetic',email:'test@example.invalid'};}},
+    membershipRegistry:{capture:async()=>{captured++;return {state:'review'};}},
+  };
+  const rawBody=Buffer.from('{"type":"payment.completed","data":{"id":"synthetic"}}');
+  const secret='synthetic-secret';
+  const t=Math.floor(Date.now()/1000);
+  const sig='t='+t+',v1='+crypto.createHmac('sha256',secret).update(t+'.').update(rawBody).digest('hex');
+  async function call(config,signature,raw=rawBody) {
+    registerIntegrationRoutes(app,{...context,...config});
+    const res={statusCode:200,status(v){this.statusCode=v;return this;},json(v){this.body=v;return this;}};
+    await routes['/api/webhooks/zeffy']({rawBody:raw,body:JSON.parse(raw.toString()),get:()=>signature},res);
+    return res;
+  }
+  assert.equal((await call({},sig)).statusCode,503);
+  assert.equal((await call({zeffyWebhookSecret:secret},undefined)).statusCode,401);
+  assert.equal((await call({zeffyWebhookSecret:secret},sig,Buffer.from(rawBody+' '))).statusCode,401);
+  assert.equal(verified,0);
+  const ok=await call({zeffyWebhookSecret:secret},sig);
+  assert.equal(ok.statusCode,200);
+  assert.deepEqual(ok.body,{ok:true,recorded:true,activated:false});
+  assert.equal(verified,1);
+  assert.equal(captured,1);
+});
