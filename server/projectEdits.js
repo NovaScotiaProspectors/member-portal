@@ -88,6 +88,32 @@ function clampList(value) {
   return list.map(item => clampText(item, LIST_ITEM_MAX)).filter(Boolean);
 }
 
+/**
+ * New submissions specify a primary code separately. The stored representation
+ * remains an ordered commodity array: primary first, followed by secondaries.
+ * Legacy callers that send only the array retain their existing first entry.
+ */
+function normalizeSubmissionCommodities(body = {}) {
+  const explicit = Object.prototype.hasOwnProperty.call(body, 'primaryCommodity');
+  const primary = explicit ? body.primaryCommodity : clampList(body.commodities)[0];
+  if (typeof primary !== 'string' || !primary.trim() || primary.length > LIST_ITEM_MAX || primary.includes(',')) {
+    return { ok: false, error: 'Choose one primary commodity.' };
+  }
+  const secondary = explicit ? (body.secondaryCommodities ?? []) : clampList(body.commodities).slice(1);
+  if (!Array.isArray(secondary) || secondary.some(value =>
+    typeof value !== 'string' || !value.trim() || value.length > LIST_ITEM_MAX || value.includes(','))) {
+    return { ok: false, error: 'Secondary commodities must be a list of commodity codes.' };
+  }
+  const unique = new Set();
+  const commodities = [primary, ...secondary].map(value => value.trim()).filter(value => {
+    const key = value.toLowerCase();
+    if (unique.has(key)) return false;
+    unique.add(key);
+    return true;
+  });
+  return { ok: true, commodities };
+}
+
 /** Which admin-only fields a request body is trying to set. */
 function attemptedAdminFields(body) {
   return ADMIN_ONLY_FIELDS.filter(field => body[field] !== undefined);
@@ -161,5 +187,6 @@ module.exports = {
   MEMBER_EDITABLE_FIELDS,
   ADMIN_ONLY_FIELDS,
   parseDataRoomUrl,
+  normalizeSubmissionCommodities,
   planProjectEdit,
 };

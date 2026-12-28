@@ -29,7 +29,7 @@ const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
 const { createWixAuth } = require('./services/wixAuth');
 const { clampInt } = require('./utils/numbers');
-const { parseDataRoomUrl, planProjectEdit } = require('./projectEdits');
+const { parseDataRoomUrl, normalizeSubmissionCommodities, planProjectEdit } = require('./projectEdits');
 const { nextQuery } = require('./utils/nextPath');
 const { membershipExpiryDate } = require('./membershipExpiry');
 
@@ -701,10 +701,15 @@ app.post('/api/projects', requireMemberApi, parseProjectSubmission, async (req, 
     const dataRoom = parseDataRoomUrl(req.projectPayload.dataRoomUrl);
     if (!dataRoom.ok) return res.status(400).json({ error: dataRoom.error });
 
+    const selected = normalizeSubmissionCommodities(req.projectPayload);
+    if (!selected.ok) return res.status(400).json({ error: selected.error });
+    // Store only the canonical ordered array, not redundant fields that
+    // could get out of sync when members or administrators edit the project.
+    const { primaryCommodity, secondaryCommodities, ...payload } = req.projectPayload;
     const submission = await saveProjectSubmission({
       owner: req.user,
       actor: req.user,
-      payload: { ...req.projectPayload, dataRoomUrl: dataRoom.value },
+      payload: { ...payload, commodities: selected.commodities, dataRoomUrl: dataRoom.value },
     });
 
     res.status(201).json({ ok: true, id: submission.id });
