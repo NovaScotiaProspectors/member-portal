@@ -362,9 +362,9 @@
           group.addLayer(L.geoJSON(t.geojson, {
             // Keep fills light so overlapping project areas do not obscure
             // the basemap.
-            style: { color, weight: 2, fillColor: color, fillOpacity: 0.12 },
+            style: { color, weight: 2, fillColor: color, fillOpacity: 0.12, bubblingMouseEvents: false },
             pointToLayer: (f, latlng) =>
-              L.circleMarker(latlng, { radius: 6, color, fillColor: color, fillOpacity: 0.85, weight: 2 }),
+              L.circleMarker(latlng, { radius: 6, color, fillColor: color, fillOpacity: 0.85, weight: 2, bubblingMouseEvents: false }),
           }));
         }
         if (group.getLayers().length) {
@@ -497,6 +497,7 @@
     document.getElementById('resetFiltersBtn').addEventListener('click', resetFilters);
     document.getElementById('fitResultsBtn').addEventListener('click', fitToVisible);
     map.on('zoomend', applyZoomMode);
+    window.NSPAMapLayers.installGeologyIdentify(map, overlayInstances);
 
     document.addEventListener('click', async e => {
       const btn = e.target.closest && e.target.closest('.fav-btn');
