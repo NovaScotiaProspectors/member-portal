@@ -18,6 +18,7 @@ function sendCsv(res, fileName, headers, rows) {
 function registerAdminRoutes(app, ctx) {
   const {
     requireAdminApi,
+    membershipRegistryEnabled = false,
     verifyMailer,
     mailer,
     mailFrom,
@@ -72,7 +73,7 @@ function registerAdminRoutes(app, ctx) {
     try {
       const users = await listUsers();
       const activeMembers = users.filter(u => isActiveMember(u) && (u.accountStatus || 'active') !== 'deactivated').length;
-      res.json({ total: users.length, activeMembers, users: users.map(user => ({
+      res.json({ total: users.length, activeMembers, membershipRegistryEnabled, users: users.map(user => ({
         ...user, membershipOffer: membershipOffer(user, { active: isActiveMember(user) && user.accountStatus !== 'deactivated' }),
       })) });
     } catch (error) {
@@ -115,6 +116,7 @@ function registerAdminRoutes(app, ctx) {
       if (!user) return res.status(404).json({ error: 'Member not found.' });
 
       if (action === 'activate' || action === 'renew') {
+        if (membershipRegistryEnabled) return res.status(409).json({error: 'Record and allocate the payment in Membership Registry instead.'});
         if (user.accountStatus === 'deactivated') return res.status(409).json({ error: 'Restore the account before activating membership.' });
         if (action === 'renew' && !membershipOffer(user, { active: isActiveMember(user) }).canRenew) {
           return res.status(409).json({ error: 'This member is not eligible for an early renewal.' });
