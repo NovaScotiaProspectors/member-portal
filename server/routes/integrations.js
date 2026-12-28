@@ -10,12 +10,14 @@
  * after a membership lapsed would silently reinstate it.
  * ──────────────────────────────────────────────────────────────────────────── */
 
+const { verifyZeffySignature } = require('../services/zeffy');
+
 const EVENT_KEY_PREFIX = 'zeffy_payment:';
 
 function registerIntegrationRoutes(app, ctx) {
   const {
     zeffy, findUserByEmail, activateMembership, invalidateSessionUser,
-    studentVerificationOk, portal, wixEvents, appBaseUrl, membershipRegistry,
+    studentVerificationOk, portal, wixEvents, appBaseUrl, membershipRegistry, zeffyWebhookSecret,
   } = ctx;
 
   const eventKey = paymentId => `${EVENT_KEY_PREFIX}${paymentId}`;
@@ -62,6 +64,12 @@ function registerIntegrationRoutes(app, ctx) {
 
   app.post('/api/webhooks/zeffy', async (req, res) => {
     if (!zeffy.configured) return res.status(503).json({ error: 'Zeffy verification is not configured.' });
+    // Registry intake must be signed. Legacy deployments can introduce the
+    // secret before switching the registry on; no production settings changed.
+    if (membershipRegistry && !zeffyWebhookSecret) return res.status(503).json({ error: 'Zeffy webhook signing is not configured.' });
+    if (zeffyWebhookSecret && !verifyZeffySignature(req.rawBody, req.get?.('Zeffy-Signature'), zeffyWebhookSecret)) {
+      return res.status(401).json({ error: 'Invalid Zeffy webhook signature.' });
+    }
     try {
       const result = await zeffy.verifyCompletedWebhook(req.body);
       if (!result.ok) {
@@ -123,7 +131,7 @@ function registerIntegrationRoutes(app, ctx) {
 
       return res.json({ ok: true, activated: true });
     } catch (error) {
-      console.error('zeffy webhook:', error);
+      console.error('Zeffy webhook verification failed');
       return res.status(502).json({ error: 'Could not verify the Zeffy payment.' });
     }
   });
