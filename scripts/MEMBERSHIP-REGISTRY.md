@@ -23,7 +23,7 @@ beneficiary identities. Repeated payers, mismatched names, missing/duplicate
 identifiers, purchases for multiple beneficiaries, refunds, student
 eligibility and payments outside the approved window require manual review.
 
-The companion SQL file is a development-only draft schema for a historical
+The companion SQL file is a development-only schema for a historical
 registry, payment ledger and annual membership terms. It preserves original
 member numbers without changing portal IDs or project foreign keys. It can
 represent membership purchases for multiple people, as well as e-transfer,
@@ -44,3 +44,44 @@ Before applying or integrating the schema:
 5. Test account claiming, student verification, expiry, replay, duplicate
    detection, refunds, and permissions. Back up production and get explicit
    approval before any production migration or deployment.
+
+## Development implementation (disabled by default)
+
+The existing members table and its member IDs remain unchanged. The three
+new private tables are the historical identity register, the payment ledger,
+and yearly membership entitlements. No personal records are included here.
+The new server integration is off unless DATA_DRIVER=supabase and
+MEMBERSHIP_REGISTRY_ENABLED=on. Do not enable it on the production project
+until migration, backup and complete end-to-end tests have been approved.
+An independent second switch MEMBERSHIP_REGISTRY_AUTO_RECONCILE=on enables
+automatic approval. Leave it off until the actual payment response schema
+(including beneficiary identity, single quantity, refund status and currency)
+has been validated using a redacted verified response. Unknown or ambiguous
+payments are saved for staff review, not activated automatically.
+
+Apply server/db/supabase-schema.sql and then membership-registry-migration.sql
+on a separate disposable Supabase project only. Run membership-registry-smoke-test.sql
+there, which uses synthetic profiles and rolls back the fixtures.
+The new admin-only GET /api/admin/membership-registry endpoint supports
+?review=true (payment exceptions), ?candidates=true (possible existing
+members) and ?offset=0 (pagination). The current admin member page is
+unchanged; a human-friendly review, linking and offline payment workflow still
+needs to be implemented before rollout. The migration and RPCs do not
+automatically merge a historical member with a new portal account. Staff
+must verify identity and link those records before granting existing terms.
+
+A new receipt can be durably recorded before registration. After profile
+completion or later Wix sign-in, pending payments are rechecked with Zeffy
+before approval. Student confirmation also triggers pending reconciliation.
+The automatic path requires an independently verified, non-refunded,
+single regular or student membership with explicit matching beneficiary
+details. Multi-member payments, historic identity candidates, ambiguous
+transactions, already-paid years and unsupported provider details require
+staff review. The 2026 November/December renewal exception is scoped
+to 2027 only; other dates retain the current annual rule.
+Applied-payment reversal/refund handling and full historical import are
+not yet implemented. Do not use this workflow in production until those
+items and real response validation are complete.
+
+The new registry tables are included in Supabase backups only when the
+registry feature is enabled. Keep all exports and registry records private.
