@@ -25,6 +25,7 @@ const { registerOptionRoutes } = require('./routes/options');
 const { registerProfileRoutes } = require('./routes/profile');
 const { registerMembershipRoutes } = require('./routes/membership');
 const { registerAdminRoutes } = require('./routes/admin');
+const { registerMembershipRegistryAdmin } = require('./routes/membershipRegistryAdmin');
 const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
 const { createMembershipRegistry } = require('./services/membershipRegistry');
@@ -3347,22 +3348,9 @@ function requireAdminApi(req, res, next) {
   next();
 }
 
-// Staff-only registry and review list; never expose the service role key or
-// use the public member endpoints for this information.
-app.get('/api/admin/membership-registry', requireAdminApi, async (req, res) => {
-  if (!membershipRegistry) return res.status(503).json({ error: 'Membership registry not enabled.' });
-  try {
-    const offset = Math.max(0, Math.min(100000, Number.parseInt(req.query.offset, 10) || 0));
-    const review = req.query.review === 'true';
-    const rows = req.query.candidates === 'true'
-      ? await supabase.rpc('membership_registry_candidates', { p_offset: offset })
-      : await supabase.select(review ? 'membership_payments' : 'membership_registry',
-      (review ? 'state=neq.applied&order=payment_id.desc' : 'order=registry_id.asc') + '&limit=100&offset=' + offset);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ rows, nextOffset: rows.length === 100 ? offset + 100 : null });
-  } catch {
-    res.status(503).json({ error: 'Membership registry unavailable.' });
-  }
+registerMembershipRegistryAdmin(app, {
+  requireAdminApi, enabled: !!membershipRegistry, db: supabase,
+  invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
 });
 
 function requireAdminPage(req, res, next) {
@@ -3420,6 +3408,7 @@ async function listUsers() {
 
 registerAdminRoutes(app, {
   requireAdminApi,
+  membershipRegistryEnabled: !!membershipRegistry,
   verifyMailer,
   mailer,
   mailFrom: MAIL_FROM,
