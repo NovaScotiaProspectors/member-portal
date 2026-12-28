@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { safeNextPath } = require('../utils/nextPath');
+const { membershipOffer } = require('../membershipExpiry');
 
 const WIX_FLOW_COOKIE_PREFIX = 'nspa_wix_flow_';
 
@@ -99,6 +100,7 @@ function registerAuthRoutes(app, ctx) {
       ],
       paymentsEnabled: !!(ZEFFY_STUDENT_URL && ZEFFY_REGULAR_URL && zeffy.configured),
       automaticPaymentActivation: zeffy.configured,
+      membershipOffer: req.user ? membershipOffer(req.user, { active: isActiveMember(req.user) }) : null,
     });
   });
   
@@ -203,6 +205,9 @@ function registerAuthRoutes(app, ctx) {
       if (user && user.wixMemberId && user.wixMemberId !== identity.wixMemberId) {
         return res.status(409).send('This portal account is already linked to another Wix account.');
       }
+      if (user?.accountStatus === 'deactivated') {
+        return res.status(403).send('This portal account is deactivated. Contact NSPA to restore access.');
+      }
       if (!user) {
         await appendUser({
           // Wix owns authentication and supplies the verified email/member ID.
@@ -219,7 +224,6 @@ function registerAuthRoutes(app, ctx) {
       } else {
         const updates = {};
         if (!user.wixMemberId) updates.wixMemberId = identity.wixMemberId;
-        if ((user.accountStatus || 'active') === 'deactivated') updates.accountStatus = 'active';
         if (Object.keys(updates).length) {
           await updateMembership(user.email, updates);
           invalidateSessionUser(user.email);
@@ -300,7 +304,7 @@ function registerAuthRoutes(app, ctx) {
   });
   
   // Deactivate the account. The row (and its member ID + project history) is kept
-  // so the ID stays permanently reserved and can be restored on re-registration.
+  // so the ID stays permanently reserved; staff can restore access.
   app.post('/api/account/deactivate', requireAuth, async (req, res) => {
     try {
       const user = req.user;

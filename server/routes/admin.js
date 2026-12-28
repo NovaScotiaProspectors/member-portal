@@ -1,3 +1,5 @@
+const { membershipOffer } = require('../membershipExpiry');
+
 function csvValue(value) {
   const text = String(value == null ? '' : value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -70,7 +72,9 @@ function registerAdminRoutes(app, ctx) {
     try {
       const users = await listUsers();
       const activeMembers = users.filter(u => isActiveMember(u) && (u.accountStatus || 'active') !== 'deactivated').length;
-      res.json({ total: users.length, activeMembers, users });
+      res.json({ total: users.length, activeMembers, users: users.map(user => ({
+        ...user, membershipOffer: membershipOffer(user, { active: isActiveMember(user) && user.accountStatus !== 'deactivated' }),
+      })) });
     } catch (error) {
       console.error('admin members:', error.message);
       res.status(500).json({ error: 'Could not load members.' });
@@ -110,8 +114,14 @@ function registerAdminRoutes(app, ctx) {
       const user = users.find(u => u.memberId === memberId);
       if (!user) return res.status(404).json({ error: 'Member not found.' });
 
-      if (action === 'activate') {
-        await activateMembership(user.email, '', '', { nspaActivation: true });
+      if (action === 'activate' || action === 'renew') {
+        if (user.accountStatus === 'deactivated') return res.status(409).json({ error: 'Restore the account before activating membership.' });
+        if (action === 'renew' && !membershipOffer(user, { active: isActiveMember(user) }).canRenew) {
+          return res.status(409).json({ error: 'This member is not eligible for an early renewal.' });
+        }
+        if (!(await activateMembership(user.email, '', '', { nspaActivation: true }))) {
+          return res.status(409).json({ error: 'Membership could not be activated.' });
+        }
       } else if (action === 'lapse') {
         await updateMembership(user.email, { membershipStatus: 'inactive', membershipExpiry: '' });
       } else if (action === 'deactivate') {

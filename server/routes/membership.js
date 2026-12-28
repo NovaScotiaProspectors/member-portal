@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { membershipOffer } = require('../membershipExpiry');
 
 function registerMembershipRoutes(app, ctx) {
   const {
@@ -105,6 +106,11 @@ function registerMembershipRoutes(app, ctx) {
   app.post('/api/checkout', requireAuth, async (req, res) => {
     try {
       const plan = String(req.body.plan || '').toLowerCase();
+      const expiry = req.user.membershipExpiry ? new Date(req.user.membershipExpiry) : null;
+      const active = req.user.membershipStatus === 'active' && (!expiry || !Number.isFinite(expiry.getTime()) || expiry > new Date());
+      if (active && !membershipOffer(req.user, { active }).canRenew) {
+        return res.status(409).json({ error: 'Your membership is already active for the available membership year.' });
+      }
       const plans = {
         student: { url: zeffyStudentUrl, label: 'Student Member', price: 'CA$15' },
         regular: { url: zeffyRegularUrl, label: 'Regular Member', price: 'CA$35' },

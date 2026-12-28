@@ -59,7 +59,11 @@ function registerIntegrationRoutes(app, ctx) {
         return res.json({ ok: true, activated: false, reason: 'student_not_verified' });
       }
 
-      await activateMembership(user.email, result.customerId, result.id);
+      if (user.accountStatus === 'deactivated') {
+        return res.status(409).json({ error: 'Account deactivated; staff review required.' });
+      }
+      const activated = await activateMembership(user.email, result.customerId, result.id);
+      if (activated === false) return res.status(409).json({ error: 'Membership activation requires staff review.' });
       invalidateSessionUser(user.email);
 
       // Recorded after the fact: a failed activation must stay retryable.
