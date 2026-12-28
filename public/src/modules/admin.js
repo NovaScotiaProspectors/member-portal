@@ -18,6 +18,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
     const adminProjectName = document.getElementById('adminProjectName');
     const adminProjectOperator = document.getElementById('adminProjectOperator');
     const adminProjectTenures = document.getElementById('adminProjectTenures');
+    const adminProjectPrimaryCommodity = document.getElementById('adminProjectPrimaryCommodity');
     const adminProjectCommodities = document.getElementById('adminProjectCommodities');
     const adminProjectDepositTypes = document.getElementById('adminProjectDepositTypes');
     const adminProjectDescription = document.getElementById('adminProjectDescription');
@@ -98,7 +99,9 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
                   <label for="ap-description-${esc(p.id)}">Description</label>
                   <textarea id="ap-description-${esc(p.id)}" name="description">${esc(p.description || '')}</textarea>
                 </div>
-                ${field('commodities', 'Commodities (primary code first, comma separated)', p.commodities)}
+                ${field('primaryCommodity', 'Primary commodity code', p.primaryCommodity)}
+                ${field('secondaryCommodities', 'Secondary commodity codes (comma separated)', String(p.commodities || '').split(',').map(c => c.trim()).filter(c => c && c.toLowerCase() !== String(p.primaryCommodity || '').toLowerCase()).join(', '))}
+                ${p.primaryCommodityConfirmed === false && p.primaryCommodity ? '<p class="form-hint">Existing primary is provisional; confirm before saving.</p>' : ''}
                 ${field('depositTypes', 'Deposit types', p.depositTypes)}
                 ${field('projectStage', 'Project stage', p.projectStage)}
                 ${field('resourceSource', 'Resource source', p.resourceSource)}
@@ -380,7 +383,8 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
             operator: adminProjectOperator.value,
             tenureNumbers: adminProjectTenures.value,
             status: adminProjectStatus.value,
-            commodities: adminProjectCommodities.value,
+            primaryCommodity: adminProjectPrimaryCommodity.value,
+            secondaryCommodities: adminProjectCommodities.value,
             depositTypes: adminProjectDepositTypes.value,
             description: adminProjectDescription.value,
             dataRoomUrl: adminProjectDataRoom ? adminProjectDataRoom.value : '',

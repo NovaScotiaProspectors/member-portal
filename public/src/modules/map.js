@@ -13,10 +13,9 @@
     };
     const statusColor = s => STATUS_COLORS[s] || STATUS_COLORS.Pending;
 
-    function projectCommodityColor(commodities) {
-  const primary = Array.isArray(commodities)
-    ? String(commodities[0] || '').trim().toLowerCase()
-    : String(commodities || '').split(',')[0].trim().toLowerCase();
+    function projectCommodityColor(commodities, explicitPrimary = '') {
+  const primary = String(explicitPrimary || (Array.isArray(commodities)
+    ? commodities[0] : String(commodities || '').split(',')[0]) || '').trim().toLowerCase();
 
   // Major exploration commodities
   if (primary === 'au') return '#FFD700'; // Gold
@@ -92,7 +91,7 @@
       };
       const byColor = new Map();
       for (const p of sorted) {
-        const color = projectCommodityColor(p.commodities);
+        const color = projectCommodityColor(p.commodities, p.primaryCommodity);
         const previous = byColor.get(color) || [];
         const counts = BOUNDARY_PATTERNS.map(() => 0);
         for (const other of previous) {
@@ -281,7 +280,8 @@
 
     function boundaryDemoProjects() {
       const make = (id, title, commodity, west, south, east, north) => ({
-        id, title, commodities: [commodity], bbox: [west, south, east, north],
+        id, title, primaryCommodity: commodity, primaryCommodityConfirmed: true,
+        commodities: id === 'DEMO-B' ? ['Ag', 'Au'] : id === 'DEMO-C' ? ['Au', 'Cu'] : [commodity], bbox: [west, south, east, north],
         center: [(west + east) / 2, (south + north) / 2],
         counties: [], county: '', operator: 'Illustrative only', owner: '',
         status: 'Demo', projectStage: '', depositTypes: [], tenureNumbers: [],
@@ -451,10 +451,13 @@
     const labelAnchors = new Map(projects.map(p => [p.id, projectLabelAnchor(p)]));
 
     function popupHtml(p) {
+      const primary = p.primaryCommodity || p.commodities[0] || '';
+      const secondary = p.commodities.filter(c => c.toLowerCase() !== primary.toLowerCase());
       const rows = [
         p.operator && ['Company', p.operator],
         p.owner && ['Member', p.owner],
-        p.commodities.length && ['Commodity', p.commodities.join(', ')],
+        primary && [p.primaryCommodityConfirmed === false ? 'Primary (unconfirmed)' : 'Primary commodity', primary],
+        secondary.length && ['Other commodities', secondary.join(', ')],
         p.county && ['County', p.county],
       ].filter(Boolean);
 
@@ -643,7 +646,7 @@
 
       listEl.innerHTML = visible.map(p => `
         <button type="button" class="map-result" data-id="${esc(p.id)}">
-          <span class="map-result-bar" style="background:${projectCommodityColor(p.commodities)}"></span>
+          <span class="map-result-bar" style="background:${projectCommodityColor(p.commodities, p.primaryCommodity)}"></span>
           <span class="map-result-body">
             <span class="map-result-title-row">
               <span class="map-result-title">${esc(p.title)}</span>
