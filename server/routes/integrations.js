@@ -15,10 +15,50 @@ const EVENT_KEY_PREFIX = 'zeffy_payment:';
 function registerIntegrationRoutes(app, ctx) {
   const {
     zeffy, findUserByEmail, activateMembership, invalidateSessionUser,
-    studentVerificationOk, portal,
+    studentVerificationOk, portal, wixEvents, appBaseUrl,
   } = ctx;
 
   const eventKey = paymentId => `${EVENT_KEY_PREFIX}${paymentId}`;
+
+  // Serialize imports within this service; the durable source identifier also
+  // lets a retried delivery recover an event saved before its receipt.
+  let wixQueue = Promise.resolve();
+  app.post('/api/webhooks/wix-events', async (req, res) => {
+    if (!wixEvents?.configured) return res.status(503).json({ error: 'Wix event sync is not configured.' });
+    let result;
+    try {
+      result = wixEvents.process(req.body);
+    } catch {
+      return res.status(401).json({ error: 'Invalid Wix webhook.' });
+    }
+    if (result.ignored) return res.json({ ok: true, ignored: result.reason });
+    const job = wixQueue.then(async () => {
+      const key = 'wix_event_delivery:' + result.instanceId + ':' + result.deliveryId;
+      const seen = await portal.getSetting(key, null);
+      if (seen) return res.json({ ok: true, duplicate: true, eventId: seen.eventId });
+      if (result.needsFetch) result = await wixEvents.getEvent(result);
+      if (result.ignored) return res.json({ ok: true, ignored: result.reason });
+      const event = { ...result.event, files: [] };
+      // The current portal is display-only for events; keep Wix registration
+      // unchanged unless a future explicitly enabled integration supports it.
+      let eventId = await portal.findEventByWixEventId(event.wixEventId);
+      const created = !eventId;
+      if (created) eventId = await portal.createEvent(event);
+      if (wixEvents.registrationLinkConfigured) {
+        const url = new URL('/events.html', appBaseUrl);
+        url.searchParams.set('wixEventId', event.wixEventId);
+        await wixEvents.linkRegistration({ instanceId: result.instanceId, wixEventId: event.wixEventId, registrationUrl: url.href });
+      }
+      if (created) await portal.recordActivity({ type: 'event_created', actorName: 'NSPA', summary: 'New event: ' + event.title });
+      await portal.setSetting(key, { eventId, at: new Date().toISOString() });
+      return res.status(created ? 201 : 200).json({ ok: true, eventId, duplicate: !created });
+    });
+    wixQueue = job.catch(() => {});
+    try { await job; } catch {
+      console.error('Wix event sync failed');
+      return res.status(502).json({ error: 'Could not import Wix event.' });
+    }
+  });
 
   app.post('/api/webhooks/zeffy', async (req, res) => {
     if (!zeffy.configured) return res.status(503).json({ error: 'Zeffy verification is not configured.' });
