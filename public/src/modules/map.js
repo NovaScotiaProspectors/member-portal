@@ -210,7 +210,7 @@
       if (occurrenceSpec) {
         occurrenceSpec.unavailable = !meta.available;
         occurrenceSpec.hint = meta.available
-          ? `${Number(meta.count || 0).toLocaleString()} mapped records · ${Number(meta.occurrenceCount || 0).toLocaleString()} occurrence IDs${meta.fallback ? ` · official snapshot v${meta.version}` : meta.stale ? ' · cached live data' : ' · live provincial feed'}`
+          ? `${Number(meta.count || 0).toLocaleString()} mapped records · ${Number(meta.occurrenceCount || 0).toLocaleString()} occurrence IDs${(meta.sourceMode === 'snapshot' || meta.fallback) ? ` · official snapshot v${meta.version}` : meta.stale ? ' · cached live data' : ' · live provincial feed'}`
           : (meta.hint || 'Provincial mineral occurrences temporarily unavailable');
       }
     } catch {
