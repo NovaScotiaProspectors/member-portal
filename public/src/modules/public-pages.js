@@ -163,6 +163,7 @@ if (location.pathname === '/membership.html') {
                       <input id="studentInstitution" type="text" maxlength="120" value="${esc(sv.institution || '')}" autocomplete="organization" />
                       <label for="studentEmail">School email</label>
                       <input id="studentEmail" type="email" value="${esc(sv.schoolEmail || '')}" autocomplete="email" />
+                      <p class="form-hint">Use an approved Canadian post-secondary school email. We will email a six-digit code, valid for 15 minutes. Check your spam folder if it does not arrive.</p>
                       <button type="button" class="secondary-btn" id="sendStudentCodeBtn">Send Code</button>
                       <div class="student-code-row">
                         <input id="studentCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6-digit code" />
@@ -237,7 +238,7 @@ if (location.pathname === '/membership.html') {
                 schoolEmail: document.getElementById('studentEmail').value,
               }),
             });
-            showToast('Verification code sent.', 'success');
+            showToast(d.alreadyVerified ? 'School email already verified.' : 'Verification code sent. Check your inbox and spam folder.', 'success');
             const me = await api('/api/me');
             me.member.studentVerification = d.verification;
             render(me);
