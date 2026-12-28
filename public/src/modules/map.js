@@ -67,10 +67,112 @@
   return '#F5D547';
 }
 
+    // Assign contrasting line patterns using the complete project list, not
+    // the current search results. Nearby projects sharing a commodity colour
+    // receive different patterns wherever the available patterns allow.
+    const BOUNDARY_PATTERNS = [
+      { name: 'Solid', dash: [], fillOpacity: 0.12 },
+      { name: 'Long dashed', dash: [12, 6], fillOpacity: 0.22 },
+      { name: 'Dotted', dash: [2, 6], fillOpacity: 0.15 },
+      { name: 'Dash dot', dash: [12, 5, 2, 5], fillOpacity: 0.24 },
+      { name: 'Short dashed', dash: [6, 5], fillOpacity: 0.18 },
+    ];
+    function projectBoundaryStyles(projectList) {
+      const styles = new Map();
+      const sorted = [...projectList].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      const nearby = (a, b) => {
+        const x = a.bbox, y = b.bbox;
+        if (!Array.isArray(x) || !Array.isArray(y) || x.length !== 4 || y.length !== 4 ||
+            !x.every(Number.isFinite) || !y.every(Number.isFinite)) return false;
+        // Conservative geographic envelopes with ~1 km of margin. This
+        // catches adjacent and almost adjacent claims without polygon unions.
+        const margin = 0.012;
+        return x[0] <= y[2] + margin && x[2] >= y[0] - margin &&
+               x[1] <= y[3] + margin && x[3] >= y[1] - margin;
+      };
+      const byColor = new Map();
+      for (const p of sorted) {
+        const color = projectCommodityColor(p.commodities);
+        const previous = byColor.get(color) || [];
+        const counts = BOUNDARY_PATTERNS.map(() => 0);
+        for (const other of previous) {
+          if (nearby(p, other)) counts[styles.get(other.id).index]++;
+        }
+        const index = counts.indexOf(Math.min(...counts));
+        const pattern = BOUNDARY_PATTERNS[index];
+        styles.set(p.id, { ...pattern, index, color, dashArray: pattern.dash.join(' ') || null });
+        previous.push(p);
+        byColor.set(color, previous);
+      }
+      return styles;
+    }
+
+    function boundarySample(style) {
+      if (!style.dash.length) return style.color;
+      let offset = 0;
+      const stops = style.dash.map((length, index) => {
+        const start = offset;
+        offset += length;
+        return `${index % 2 ? 'transparent' : style.color} ${start}px ${offset}px`;
+      });
+      return `repeating-linear-gradient(to right, ${stops.join(', ')})`;
+    }
+
+    // Place the label inside the largest mapped polygon (not the centroid
+    // between disconnected claim blocks). Scanline intersections account
+    // for holes and concave boundaries without an extra geometry dependency.
+    function projectLabelAnchor(project) {
+      let best = null;
+      let bestArea = -1;
+      for (const tenure of project.tenures || []) {
+        const data = tenure.geojson;
+        const features = data?.type === 'FeatureCollection' ? data.features : [data];
+        for (const feature of features || []) {
+          const geometry = feature?.type === 'Feature' ? feature.geometry : feature;
+          const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
+            : geometry?.type === 'MultiPolygon' ? geometry.coordinates : [];
+          for (const rings of polygons) {
+            const outer = rings?.[0];
+            if (!outer || outer.length < 4 || !rings.every(ring => Array.isArray(ring) &&
+                ring.every(pt => Array.isArray(pt) && Number.isFinite(pt[0]) && Number.isFinite(pt[1])))) continue;
+            const origin = outer[0];
+            let area = 0, low = Infinity, high = -Infinity;
+            for (let i = 0; i < outer.length; i++) {
+              const a = outer[i], b = outer[(i + 1) % outer.length];
+              area += (a[0] - origin[0]) * (b[1] - origin[1]) - (b[0] - origin[0]) * (a[1] - origin[1]);
+              low = Math.min(low, a[1]); high = Math.max(high, a[1]);
+            }
+            area = Math.abs(area) / 2;
+            if (area <= bestArea || high <= low) continue;
+            let anchor = null, width = 0;
+            for (const fraction of [0.5, 0.25, 0.75, 0.125, 0.875]) {
+              const lat = low + (high - low) * fraction;
+              const xs = [];
+              for (const ring of rings) {
+                for (let i = 0; i < ring.length; i++) {
+                  const a = ring[i], b = ring[(i + 1) % ring.length];
+                  if ((a[1] > lat) === (b[1] > lat)) continue;
+                  xs.push(a[0] + (lat - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+                }
+              }
+              xs.sort((a, b) => a - b);
+              for (let i = 0; i + 1 < xs.length; i += 2) {
+                const span = xs[i + 1] - xs[i];
+                if (span > width) { width = span; anchor = [lat, (xs[i] + xs[i + 1]) / 2]; }
+              }
+            }
+            if (anchor) { best = anchor; bestArea = area; }
+          }
+        }
+      }
+      return best;
+    }
+
     // Below this zoom a claim block is only a few pixels across, so clustered
     // markers are the only way to find anything. At or above it the boundary
     // is the information, and the polygons take over.
     const POLYGON_ZOOM = 11;
+    const PROJECT_LABEL_ZOOM = 12;
 
     const countEl = document.getElementById('mapCount');
     const listEl = document.getElementById('mapProjectList');
@@ -172,13 +274,38 @@
     const restack = () => polygonLayer.bringToFront();
 
     /* ── Data ── */
+    // Review-only synthetic geometry; never reads/writes member records and
+    // cannot activate on the production hostname. Remove before final merge.
+    const isBoundaryDemo = window.location?.hostname === 'nspa-portal-dev.onrender.com' &&
+      new URLSearchParams(window.location.search).get('demo') === 'adjacent-projects';
+
+    function boundaryDemoProjects() {
+      const make = (id, title, commodity, west, south, east, north) => ({
+        id, title, commodities: [commodity], bbox: [west, south, east, north],
+        center: [(west + east) / 2, (south + north) / 2],
+        counties: [], county: '', operator: 'Illustrative only', owner: '',
+        status: 'Demo', projectStage: '', depositTypes: [], tenureNumbers: [],
+        description: 'Synthetic boundary for visual testing — not an actual mineral tenure or member project.',
+        tenures: [{ geojson: { type: 'FeatureCollection', features: [{
+          type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[
+            [west, south], [east, south], [east, north], [west, north], [west, south]
+          ]] }
+        }] } }],
+      });
+      return [
+        make('DEMO-A', 'Demo Gold – West', 'Au', -63.16, 45.00, -63.11, 45.037),
+        make('DEMO-B', 'Demo Gold – East', 'Au', -63.11, 45.00, -63.06, 45.037),
+        make('DEMO-C', 'Demo Copper', 'Cu', -63.11, 45.037, -63.06, 45.065),
+      ];
+    }
+
     let projects = [];
     try {
       const [data, filters] = await Promise.all([
         api('/api/projects/map'),
         api('/api/projects/filters'),
       ]);
-      projects = data.projects || [];
+      projects = isBoundaryDemo ? boundaryDemoProjects() : (data.projects || []);
       fillFilter(FILTERS.commodity, filters.commodities);
       fillFilter(FILTERS.county, filters.counties);
       fillFilter(FILTERS.status, filters.statuses);
@@ -210,7 +337,7 @@
     }
 
     const viewer = await getSession({ force: true });
-    const canSaveProjects = !!(viewer.member && viewer.member.isMember);
+    const canSaveProjects = !isBoundaryDemo && !!(viewer.member && viewer.member.isMember);
     const savedIds = new Set();
     if (canSaveProjects) {
       try {
@@ -221,6 +348,8 @@
 
     /* ── Rendering ── */
     const polygonLayer = L.featureGroup();
+    const projectLabelLayer = L.layerGroup();
+    const boundaryStyles = projectBoundaryStyles(projects);
     const clusterLayer = L.markerClusterGroup({
       showCoverageOnHover: false,
       maxClusterRadius: 56,
@@ -254,6 +383,72 @@
 
     const layersByProject = new Map();
     let visible = [];
+    let selectedProjectId = null;
+    let hoveredProjectId = null;
+
+    function refreshProjectHighlight(id) {
+      const group = layersByProject.get(id);
+      const style = boundaryStyles.get(id);
+      if (!group || !style) return;
+      const highlighted = id === selectedProjectId || id === hoveredProjectId;
+      group.eachLayer(geojson => geojson.eachLayer(layer => {
+        const isPoint = ['Point', 'MultiPoint'].includes(layer.feature?.geometry?.type);
+        if (layer.setStyle) layer.setStyle({
+          weight: highlighted ? 4 : isPoint ? 2 : 2.5,
+          fillOpacity: isPoint ? 0.85 : highlighted ? 0.34 : style.fillOpacity,
+        });
+      }));
+      if (highlighted) group.bringToFront();
+    }
+
+    function selectProject(id) {
+      const previous = selectedProjectId;
+      selectedProjectId = id;
+      refreshProjectHighlight(previous);
+      refreshProjectHighlight(id);
+      listEl.querySelectorAll('.map-result').forEach(row =>
+        row.classList.toggle('active', row.dataset.id === id));
+    }
+
+    function hoverProject(id) {
+      const previous = hoveredProjectId;
+      hoveredProjectId = id;
+      refreshProjectHighlight(previous);
+      refreshProjectHighlight(id);
+    }
+
+    function renderProjectLabels() {
+      projectLabelLayer.clearLayers();
+      if (map.getZoom() < PROJECT_LABEL_ZOOM) return;
+
+      // Prioritise the selected project, then stable ID order. Suppress only
+      // overlapping labels; claim hover and click always remain available.
+      const candidates = [...visible].sort((a, b) =>
+        Number(b.id === selectedProjectId) - Number(a.id === selectedProjectId) ||
+        String(a.id).localeCompare(String(b.id)));
+      const occupied = [];
+      for (const p of candidates) {
+        const anchor = labelAnchors.get(p.id);
+        if (!anchor) continue;
+        const pt = map.latLngToContainerPoint(anchor);
+        const size = map.getSize();
+        const width = Math.min(166, Math.max(48, String(p.title || '').length * 7 + 16));
+        const box = { left: pt.x - width / 2, right: pt.x + width / 2,
+          top: pt.y - 13, bottom: pt.y + 13 };
+        if (box.right < 0 || box.left > size.x || box.bottom < 0 || box.top > size.y) continue;
+        if (occupied.some(b => box.left < b.right + 5 && box.right > b.left - 5 &&
+                              box.top < b.bottom + 4 && box.bottom > b.top - 4)) continue;
+        occupied.push(box);
+        const color = boundaryStyles.get(p.id).color;
+        const icon = L.divIcon({
+          className: 'project-area-label-icon',
+          html: `<span class="project-area-label" style="--project-color:${color}">${esc(p.title || 'Member project')}</span>`,
+          iconSize: [0, 0], iconAnchor: [0, 0],
+        });
+        projectLabelLayer.addLayer(L.marker(anchor, { icon, interactive: false, keyboard: false }));
+      }
+    }
+    const labelAnchors = new Map(projects.map(p => [p.id, projectLabelAnchor(p)]));
 
     function popupHtml(p) {
       const rows = [
@@ -276,7 +471,8 @@
             ${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
           </dl>
           <div class="map-popup-actions">
-            <a class="submit-btn map-popup-view" href="/project.html?id=${encodeURIComponent(p.id)}">View Project</a>
+            ${isBoundaryDemo ? '<span>Illustrative geometry only</span>' :
+              `<a class="submit-btn map-popup-view" href="/project.html?id=${encodeURIComponent(p.id)}">View Project</a>`}
             ${p.dataRoomUrl
               ? `<a class="secondary-btn map-popup-dataroom" href="${esc(p.dataRoomUrl)}"
                      target="_blank" rel="noopener noreferrer external">Open Data Room<span class="sr-only"> (opens in a new tab)</span></a>`
@@ -341,12 +537,16 @@
       Object.entries(FILTERS).filter(([key, s]) => key !== 'sort' && s.value).length + (searchEl.value.trim() ? 1 : 0);
 
     function render() {
+      selectedProjectId = null;
+      hoveredProjectId = null;
       polygonLayer.clearLayers();
       clusterLayer.clearLayers();
+      projectLabelLayer.clearLayers();
       layersByProject.clear();
 
       visible = sortProjects(projects.filter(matches));
-      countEl.textContent = `${visible.length} project${visible.length === 1 ? '' : 's'}`;
+      countEl.textContent = isBoundaryDemo ? `${visible.length} demo projects · NOT actual claims` :
+        `${visible.length} project${visible.length === 1 ? '' : 's'}`;
 
       const badge = document.getElementById('activeFilterCount');
       const n = activeFilterCount();
@@ -354,7 +554,8 @@
       badge.hidden = n === 0;
 
       for (const p of visible) {
-        const color = projectCommodityColor(p.commodities);
+        const boundary = boundaryStyles.get(p.id);
+        const color = boundary.color;
 
         // Real claim boundaries, used from POLYGON_ZOOM upwards.
         const group = L.featureGroup();
@@ -362,13 +563,22 @@
           group.addLayer(L.geoJSON(t.geojson, {
             // Keep fills light so overlapping project areas do not obscure
             // the basemap.
-            style: { color, weight: 2, fillColor: color, fillOpacity: 0.12, bubblingMouseEvents: false },
+            style: { color, weight: 2.5, fillColor: color, fillOpacity: boundary.fillOpacity,
+              dashArray: boundary.dashArray, lineCap: 'round', bubblingMouseEvents: false },
             pointToLayer: (f, latlng) =>
               L.circleMarker(latlng, { radius: 6, color, fillColor: color, fillOpacity: 0.85, weight: 2, bubblingMouseEvents: false }),
           }));
         }
         if (group.getLayers().length) {
           group.bindPopup(() => popupHtml(p), { maxWidth: 340, className: 'map-popup-wrap' });
+          group.bindTooltip(esc(p.title || 'Member project'), { sticky: true, direction: 'top',
+            className: 'project-hover-tooltip', opacity: 1 });
+          group.on('mouseover', () => hoverProject(p.id));
+          group.on('mouseout', () => { if (hoveredProjectId === p.id) hoverProject(null); });
+          group.on('popupopen', () => { selectProject(p.id); renderProjectLabels(); });
+          group.on('popupclose', () => {
+            if (selectedProjectId === p.id) { selectProject(null); renderProjectLabels(); }
+          });
           polygonLayer.addLayer(group);
           layersByProject.set(p.id, group);
         }
@@ -402,7 +612,15 @@
         if (!map.hasLayer(polygonLayer)) { /* nothing to remove */ } else map.removeLayer(polygonLayer);
         if (!map.hasLayer(clusterLayer)) clusterLayer.addTo(map);
       }
-      zoomHint.hidden = showPolygons;
+      if (z >= PROJECT_LABEL_ZOOM) {
+        if (!map.hasLayer(projectLabelLayer)) projectLabelLayer.addTo(map);
+      } else if (map.hasLayer(projectLabelLayer)) map.removeLayer(projectLabelLayer);
+      renderProjectLabels();
+
+      zoomHint.hidden = false;
+      zoomHint.textContent = showPolygons
+        ? 'Outline patterns distinguish nearby projects. Click a claim for details.'
+        : 'Zoom in for claim boundaries';
 
       document.querySelectorAll('.layer-zoom').forEach(el => {
         el.style.display = z < Number(el.dataset.minzoom) ? '' : 'none';
@@ -427,7 +645,13 @@
         <button type="button" class="map-result" data-id="${esc(p.id)}">
           <span class="map-result-bar" style="background:${projectCommodityColor(p.commodities)}"></span>
           <span class="map-result-body">
-            <span class="map-result-title">${esc(p.title)}</span>
+            <span class="map-result-title-row">
+              <span class="map-result-title">${esc(p.title)}</span>
+              <span class="map-result-boundary-key" role="img"
+                    aria-label="${esc(boundaryStyles.get(p.id).name)} claim outline"
+                    title="${esc(boundaryStyles.get(p.id).name)} claim outline"
+                    style="background:${boundarySample(boundaryStyles.get(p.id))}"></span>
+            </span>
             <span class="map-result-meta">${esc([p.operator, p.county, p.projectStage].filter(Boolean).join(' · '))}</span>
             ${p.commodities.length
               ? `<span class="map-result-tags">${p.commodities.slice(0, 3).map(c => `<span>${esc(c)}</span>`).join('')}</span>`
@@ -441,9 +665,10 @@
         </button>`).join('');
 
       listEl.querySelectorAll('.map-result').forEach(row => {
+        row.addEventListener('mouseenter', () => hoverProject(row.dataset.id));
+        row.addEventListener('mouseleave', () => { if (hoveredProjectId === row.dataset.id) hoverProject(null); });
         row.addEventListener('click', () => {
-          listEl.querySelectorAll('.map-result').forEach(r => r.classList.remove('active'));
-          row.classList.add('active');
+          selectProject(row.dataset.id);
 
           const project = visible.find(p => p.id === row.dataset.id);
           if (!project) return;
@@ -497,6 +722,7 @@
     document.getElementById('resetFiltersBtn').addEventListener('click', resetFilters);
     document.getElementById('fitResultsBtn').addEventListener('click', fitToVisible);
     map.on('zoomend', applyZoomMode);
+    map.on('moveend', renderProjectLabels);
     window.NSPAMapLayers.installGeologyIdentify(map, overlayInstances);
 
     document.addEventListener('click', async e => {
@@ -512,7 +738,7 @@
     const initial = visible.map(boundsOf).filter(Boolean);
     if (initial.length) {
       const b = initial.reduce((acc, x) => acc.extend(x), L.latLngBounds(initial[0].getSouthWest(), initial[0].getNorthEast()));
-      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: 11 });
+      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: isBoundaryDemo ? 13 : 11 });
     }
     applyZoomMode();
   })();
