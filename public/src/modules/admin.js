@@ -98,7 +98,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
                   <label for="ap-description-${esc(p.id)}">Description</label>
                   <textarea id="ap-description-${esc(p.id)}" name="description">${esc(p.description || '')}</textarea>
                 </div>
-                ${field('commodities', 'Commodities', p.commodities)}
+                ${field('commodities', 'Commodities (primary code first, comma separated)', p.commodities)}
                 ${field('depositTypes', 'Deposit types', p.depositTypes)}
                 ${field('projectStage', 'Project stage', p.projectStage)}
                 ${field('resourceSource', 'Resource source', p.resourceSource)}

@@ -682,9 +682,10 @@ if (location.pathname === '/dashboard.html') {
                   <input type="text" id="rs-stage-${esc(p.id)}" name="projectStage" value="${esc(p.projectStage || '')}" />
                 </div>
                 <div class="field">
-                  <label for="rs-commodities-${esc(p.id)}">Commodities</label>
+                  <label for="rs-commodities-${esc(p.id)}">Commodities (primary first)</label>
                   <input type="text" id="rs-commodities-${esc(p.id)}" name="commodities" value="${esc(p.commodities || '')}"
-                         placeholder="Comma separated" />
+                         placeholder="Au, Ag, Cu" />
+                  <p class="form-hint">The first code determines the map colour. Separate secondary codes with commas.</p>
                 </div>
                 <div class="field">
                   <label for="rs-deposits-${esc(p.id)}">Deposit types</label>
