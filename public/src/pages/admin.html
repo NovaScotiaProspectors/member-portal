@@ -137,11 +137,11 @@
             <details class="admin-create-project">
               <summary>Register a member</summary>
               <form id="registryCreate" class="admin-create-grid">
-                <div class="field"><label>First name<input name="firstName" required maxlength="120"></label></div>
-                <div class="field"><label>Last name<input name="lastName" required maxlength="120"></label></div>
-                <div class="field"><label>Email<input name="email" type="email" maxlength="200"></label></div>
-                <div class="field"><label>Existing membership number<input name="legacyNumber" maxlength="80"></label></div>
-                <div class="field"><label>Phone<input name="phone" maxlength="80"></label></div>
+                <div class="field"><label for="registryCreate-firstName">First name</label><input type="text" id="registryCreate-firstName" name="firstName" required maxlength="120"></div>
+                <div class="field"><label for="registryCreate-lastName">Last name</label><input type="text" id="registryCreate-lastName" name="lastName" required maxlength="120"></div>
+                <div class="field"><label for="registryCreate-email">Email</label><input id="registryCreate-email" name="email" type="email" maxlength="200"></div>
+                <div class="field"><label for="registryCreate-legacyNumber">Existing membership number</label><input type="text" id="registryCreate-legacyNumber" name="legacyNumber" maxlength="80"></div>
+                <div class="field"><label for="registryCreate-phone">Phone</label><input type="text" id="registryCreate-phone" name="phone" maxlength="80"></div>
                 <div class="field"><button class="submit-btn" type="submit">Add member</button></div>
               </form>
             </details>
@@ -151,8 +151,8 @@
               <p class="form-hint">Check the person's identity first. Linking keeps their existing portal ID and projects.</p>
               <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Potential portal match</th><th>Registry record</th></tr></thead><tbody id="registryCandidates"></tbody></table></div>
               <form id="registryLink" class="admin-create-grid">
-                <div class="field"><label>Registry member<select name="registryId" required></select></label></div>
-                <div class="field"><label>Portal account<select name="memberId" required></select></label></div>
+                <div class="field"><label for="registryLink-registryId">Registry member</label><select id="registryLink-registryId" name="registryId" required></select></div>
+                <div class="field"><label for="registryLink-memberId">Portal account</label><select id="registryLink-memberId" name="memberId" required></select></div>
                 <label class="field full"><span><input type="checkbox" name="confirmed" required> I independently confirmed both records belong to the same person.</span></label>
                 <div class="field"><button class="submit-btn" type="submit">Link account</button></div>
               </form>
@@ -161,14 +161,14 @@
             <h2>Manual payments</h2>
             <p class="form-hint">Record money already received. This does not charge a member or activate membership until the payment is allocated.</p>
             <form class="admin-create-project admin-create-grid" id="registryRecord">
-              <div class="field"><label>Payment method<select name="method"><option value="etransfer">E-transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></label></div>
-              <div class="field"><label>Receipt / reference<input name="reference" required maxlength="150" placeholder="Unique receipt or transfer reference"></label></div>
-              <div class="field"><label>Payment date<input name="paidDate" type="date" required></label></div>
-              <div class="field"><label>Membership type<select name="category"><option value="regular">Regular ($35)</option><option value="student">Student ($15)</option></select></label></div>
-              <div class="field"><label>Number of memberships<input name="quantity" type="number" min="1" max="20" value="1" required></label></div>
-              <div class="field"><label>Expected amount (CAD)<output id="registryAmount">$35.00</output></label></div>
-              <div class="field"><label>Payer name<input name="payer" maxlength="200"></label></div>
-              <div class="field"><label>Payer email<input name="email" type="email" maxlength="200"></label></div>
+              <div class="field"><label for="registryRecord-method">Payment method</label><select id="registryRecord-method" name="method"><option value="etransfer">E-transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></div>
+              <div class="field"><label for="registryRecord-reference">Receipt / reference</label><input type="text" id="registryRecord-reference" name="reference" required maxlength="150" placeholder="Unique receipt or transfer reference"></div>
+              <div class="field"><label for="registryRecord-paidDate">Payment date</label><input id="registryRecord-paidDate" name="paidDate" type="date" required></div>
+              <div class="field"><label for="registryRecord-category">Membership type</label><select id="registryRecord-category" name="category"><option value="regular">Regular ($35)</option><option value="student">Student ($15)</option></select></div>
+              <div class="field"><label for="registryRecord-quantity">Number of memberships</label><input id="registryRecord-quantity" name="quantity" type="number" min="1" max="20" value="1" required></div>
+              <div class="field"><label for="registryAmount">Expected amount (CAD)</label><output id="registryAmount">$35.00</output></div>
+              <div class="field"><label for="registryRecord-payer">Payer name</label><input type="text" id="registryRecord-payer" name="payer" maxlength="200"></div>
+              <div class="field"><label for="registryRecord-email">Payer email</label><input id="registryRecord-email" name="email" type="email" maxlength="200"></div>
               <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirm the full amount above was received.</span></label>
               <div class="field"><button class="submit-btn" type="submit">Record payment</button></div>
             </form>
@@ -178,9 +178,9 @@
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Receipt / method</th><th>Payer</th><th>Amount / quantity</th><th>State</th><th>Action</th></tr></thead><tbody id="registryReviewRows"></tbody></table></div>
             <form id="registryAllocate" class="admin-create-project admin-create-grid" hidden>
               <div class="field full"><strong id="registrySelectedPayment"></strong><input name="paymentId" type="hidden"></div>
-              <div class="field"><label>Membership year<input name="year" type="number" min="2000" max="9998" required></label></div>
+              <div class="field"><label for="registryAllocate-year">Membership year</label><input id="registryAllocate-year" name="year" type="number" min="2000" max="9998" required></div>
               <div class="field full" id="registryRecipients"></div>
-              <div class="field full"><label>Verification / review note<textarea name="note" rows="2" minlength="5" maxlength="500" required placeholder="How payment, beneficiaries and status were verified"></textarea></label></div>
+              <div class="field full"><label for="registryAllocate-note">Verification / review note</label><textarea id="registryAllocate-note" name="note" rows="2" minlength="5" maxlength="500" required placeholder="How payment, beneficiaries and status were verified"></textarea></div>
               <label class="field full"><span><input type="checkbox" name="confirmed" required> I verified this receipt, full amount, category, year, beneficiaries and no refund or dispute. For a closure, I confirm no membership should be granted.</span></label>
               <div class="admin-action-group"><button class="submit-btn" type="submit" data-action="allocate">Approve &amp; allocate</button><button class="secondary-btn" type="submit" data-action="close">Close without allocation</button><button class="secondary-btn" type="button" id="registryCancel">Cancel</button></div>
             </form>
