@@ -274,7 +274,7 @@ const upsertStudentVerification = db.prepare(`
 const markStudentVerified = db.prepare(`
   UPDATE student_verifications
   SET status = 'verified', code_hash = NULL, expires_at = NULL, verified_at = ?
-  WHERE member_id = ?
+  WHERE member_id = ? AND code_hash = ? AND requested_at = ? AND status = 'pending'
 `);
 
 function getStudentVerification(memberId) {
@@ -296,9 +296,14 @@ function saveStudentVerification(record) {
   return getStudentVerification(record.memberId);
 }
 
-function confirmStudentVerification(memberId) {
-  markStudentVerified.run(now(), String(memberId));
-  return getStudentVerification(memberId);
+function updateStudentCode(memberId, previous, requestedAt, next) {
+  return db.prepare("UPDATE student_verifications SET code_hash = ? WHERE member_id = ? AND code_hash = ? AND requested_at = ? AND status = 'pending'")
+    .run(next, String(memberId), previous, requestedAt).changes > 0;
+}
+
+function confirmStudentVerification(memberId, previous, requestedAt) {
+  const result = markStudentVerified.run(now(), String(memberId), previous, requestedAt);
+  return result.changes ? getStudentVerification(memberId) : null;
 }
 
 /* ── Claim watch: cached tenure state + alert de-duplication ────────────── */
@@ -692,6 +697,10 @@ const insertEvent = db.prepare(`
   VALUES (@title, @category, @description, @location, @startsAt, @endsAt, @capacity, @registrationOpen, @createdBy, @createdAt)
 `);
 
+function findEventByWixEventId(id) {
+  return db.prepare('SELECT id FROM events WHERE created_by = ? LIMIT 1').get('wix:' + id)?.id || null;
+}
+
 function createEvent(e) {
   const eventId = db.transaction(() => {
     const info = insertEvent.run({
@@ -912,6 +921,7 @@ module.exports = {
   getStudentVerification,
   saveStudentVerification,
   confirmStudentVerification,
+  updateStudentCode,
   saveTenureWatch,
   getTenureWatch,
   recordTenureAlert,
@@ -940,6 +950,7 @@ module.exports = {
   clearProjectFavorites,
   purgeProjectRecords,
   createEvent,
+  findEventByWixEventId,
   removeEvent,
   listEvents,
   listEventFiles,

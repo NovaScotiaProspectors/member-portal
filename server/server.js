@@ -27,6 +27,7 @@ const { registerMembershipRoutes } = require('./routes/membership');
 const { registerAdminRoutes } = require('./routes/admin');
 const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
+const { createWixEventsService } = require('./services/wixEvents');
 const { createWixAuth } = require('./services/wixAuth');
 const { clampInt } = require('./utils/numbers');
 const { parseDataRoomUrl, normalizeSubmissionCommodities, resolveProjectCommodityFields, planProjectEdit } = require('./projectEdits');
@@ -165,6 +166,7 @@ if (IS_PRODUCTION) app.set('trust proxy', 1);
 
 app.use(cookieParser(SESSION_SECRET));
 
+app.use('/api/webhooks/wix-events', express.text({ type: ['text/plain', 'application/jwt', 'application/octet-stream', 'application/json'], limit: '256kb' }));
 app.use(express.json({ limit: '50mb' })); // raised limit for multiple GeoJSON payloads
 app.use(attachUser);
 
@@ -1696,6 +1698,15 @@ registerAuthRoutes(app, {
 });
 
 registerIntegrationRoutes(app, {
+  wixEvents: createWixEventsService({
+    publicKey: process.env.WIX_EVENTS_PUBLIC_KEY,
+    instanceId: process.env.WIX_EVENTS_INSTANCE_ID,
+    appId: process.env.WIX_EVENTS_APP_ID,
+    appSecret: process.env.WIX_EVENTS_APP_SECRET,
+    // Registration remains on Wix until the portal supports it again.
+    allowRegistrationLink: false,
+  }),
+  appBaseUrl: APP_BASE_URL,
   zeffy,
   findUserByEmail,
   activateMembership,
@@ -1831,7 +1842,7 @@ async function publicMember(user) {
 function publicStudentVerification(record) {
   if (!record) return { status: 'none', schoolEmail: '', institution: '', verifiedAt: null };
   return {
-    status: record.status || 'none',
+    status: record.status === 'verified' && !studentDomainAllowed(record.emailDomain || emailDomain(record.schoolEmail)) ? 'none' : (record.status || 'none'),
     schoolEmail: record.schoolEmail || '',
     institution: record.institution || '',
     verifiedAt: record.verifiedAt || null,
@@ -3483,7 +3494,7 @@ function emailDomain(email) {
 }
 
 function studentDomainAllowed(domain) {
-  if (!STUDENT_EMAIL_DOMAINS.length) return true;
+  if (!STUDENT_EMAIL_DOMAINS.length) return false;
   return STUDENT_EMAIL_DOMAINS.some(allowed => domain === allowed || domain.endsWith(`.${allowed}`));
 }
 

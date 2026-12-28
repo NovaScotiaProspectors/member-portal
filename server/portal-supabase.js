@@ -120,14 +120,24 @@ async function saveStudentVerification(record) {
   return getStudentVerification(record.memberId);
 }
 
-async function confirmStudentVerification(memberId) {
-  await supabase.update('student_verifications', supabase.eq('member_id', memberId), {
+function pendingStudentFilter(memberId, previous, requestedAt) {
+  return [supabase.eq('member_id', memberId), supabase.eq('code_hash', previous),
+    supabase.eq('requested_at', requestedAt), 'status=eq.pending'].join('&');
+}
+
+async function updateStudentCode(memberId, previous, requestedAt, next) {
+  const rows = await supabase.update('student_verifications', pendingStudentFilter(memberId, previous, requestedAt), { code_hash: next });
+  return rows.length > 0;
+}
+
+async function confirmStudentVerification(memberId, previous, requestedAt) {
+  const rows = await supabase.update('student_verifications', pendingStudentFilter(memberId, previous, requestedAt), {
     status: 'verified',
     code_hash: null,
     expires_at: null,
     verified_at: now(),
   });
-  return getStudentVerification(memberId);
+  return studentFrom(rows[0]) || null;
 }
 
 async function saveTenureWatch(record) {
@@ -455,6 +465,11 @@ async function purgeProjectRecords(projectId) {
   return { favourites, activity: activityRows.length };
 }
 
+async function findEventByWixEventId(id) {
+  const rows = await supabase.select('events', supabase.eq('created_by', 'wix:' + id) + '&select=id&limit=1');
+  return rows[0]?.id || null;
+}
+
 async function createEvent(e) {
   const rows = await supabase.insert('events', {
     title: e.title,
@@ -634,6 +649,7 @@ module.exports = {
   getStudentVerification,
   saveStudentVerification,
   confirmStudentVerification,
+  updateStudentCode,
   saveTenureWatch,
   getTenureWatch,
   recordTenureAlert,
@@ -662,6 +678,7 @@ module.exports = {
   clearProjectFavorites,
   purgeProjectRecords,
   createEvent,
+  findEventByWixEventId,
   removeEvent,
   listEvents,
   listEventFiles,
