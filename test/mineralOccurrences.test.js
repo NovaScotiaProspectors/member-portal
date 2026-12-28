@@ -18,6 +18,7 @@ const response = data => ({ ok: true, json: async () => data });
 test('live service pages beyond 2000 and retains expected popup properties', async () => {
   const offsets = [];
   const service = createMineralOccurrenceService({
+    sourceMode: 'live',
     fetchImpl: async url => {
       const request = new URL(url);
       assert.equal(request.origin + request.pathname, 'https://fisher.novascotia.ca/server/rest/services/Hosted/DBO_MODB_PROD/FeatureServer/0/query');
@@ -43,6 +44,7 @@ test('network failure loads labeled official snapshot and retries live later', a
   let available = false;
   let time = 0;
   const service = createMineralOccurrenceService({
+    sourceMode: 'live',
     geojsonPath: 'fixture.geojson',
     readFile: async () => snapshot,
     now: () => time,
@@ -64,6 +66,7 @@ test('network failure loads labeled official snapshot and retries live later', a
 
 test('does not pretend unverified local data are official; unavailable route is clear', async () => {
   const service = createMineralOccurrenceService({
+    sourceMode: 'live',
     geojsonPath: 'unverified.geojson',
     readFile: async () => JSON.stringify(collection([point(99)])),
     fetchImpl: async () => { throw new Error('fetch failed'); },
@@ -83,6 +86,7 @@ test('retains and labels last known live data during refresh failure', async () 
   let available = true;
   let time = 0;
   const service = createMineralOccurrenceService({
+    sourceMode: 'live',
     now: () => time,
     fetchImpl: async url => {
       if (!available) throw new Error('fetch failed');
@@ -99,15 +103,18 @@ test('retains and labels last known live data during refresh failure', async () 
   assert.equal(meta.count, 1);
 });
 
-test('actual official v13 snapshot loads all points and unique occurrence IDs', async () => {
+test('actual official v13 snapshot is the default, loads all points without network access', async () => {
+  let fetchCalls = 0;
   const service = createMineralOccurrenceService({
     geojsonPath: require('node:path').join(__dirname, '../data/reference/mineral-occurrences.geojson'),
-    fetchImpl: async () => { throw new Error('simulated outage'); },
+    fetchImpl: async () => { fetchCalls++; throw new Error('unexpected network request'); },
   });
   const [data, meta] = await Promise.all([service.loadMineralOccurrences(), service.getMetadata()]);
   assert.equal(meta.count, 3254);
   assert.equal(meta.occurrenceCount, 2245);
-  assert.equal(meta.fallback, true);
+  assert.equal(fetchCalls, 0);
+  assert.equal(meta.fallback, false);
+  assert.equal(meta.sourceMode, 'snapshot');
   assert.equal(meta.version, '13 (2026)');
   assert.equal(new Set(data.features.map(f => f.properties.geo_id)).size, 3254);
   for (const f of data.features) {
@@ -122,6 +129,7 @@ test('actual official v13 snapshot loads all points and unique occurrence IDs', 
 
 test('rejects incomplete pagination and falls back rather than labeling partial records live', async () => {
   const service = createMineralOccurrenceService({
+    sourceMode: 'live',
     geojsonPath: 'fixture.geojson',
     readFile: async () => snapshot,
     fetchImpl: async url => {
@@ -133,4 +141,15 @@ test('rejects incomplete pagination and falls back rather than labeling partial 
   const meta = await service.getMetadata();
   assert.equal(meta.fallback, true);
   assert.equal(meta.count, 1);
+});
+
+test('default snapshot mode fails closed without consulting live source, including an invalid snapshot', async () => {
+  let calls = 0;
+  const service = createMineralOccurrenceService({
+    geojsonPath: 'fixture.geojson',
+    readFile: async () => JSON.stringify(collection([point(99)])),
+    fetchImpl: async () => { calls++; throw Error('network must not be used'); },
+  });
+  await assert.rejects(service.getMetadata(), { code: 'OCCURRENCES_UNAVAILABLE' });
+  assert.equal(calls, 0);
 });
