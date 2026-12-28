@@ -142,7 +142,7 @@ begin
         or (m.member_since is null and extract(month from p.paid_at at time zone 'America/Halifax')>=7)
       then 1 else 0 end) then reason:='invalid_year';
     else
-      target := (make_date(p_year,12,31)::timestamp + interval '23 hours 59 minutes 59 seconds') at time zone 'UTC';
+      target := (make_date(p_year+1,1,1)::timestamp at time zone 'America/Halifax') - interval '1 millisecond';
       if target <= now() then reason:='historical_expiry';
       elsif exists(select 1 from public.portal_settings where key='zeffy_payment:'||p_reference)
         or m.subscription_id=p_reference then reason:='legacy_payment_already_processed';

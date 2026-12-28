@@ -16,7 +16,7 @@ begin
   if r->>'state' <> 'linked' then raise exception 'new record not linked'; end if;
   r := public.apply_membership_payment('registry-smoke-payment','registry-smoke-test',test_year,true);
   if r->>'state' <> 'applied' then raise exception 'payment not applied: %',r; end if;
-  if not exists(select 1 from public.members where member_id='registry-smoke-test' and membership_status='active' and extract(year from membership_expiry)=test_year) then
+  if not exists(select 1 from public.members where member_id='registry-smoke-test' and membership_status='active' and membership_expiry = (make_date(test_year+1,1,1)::timestamp at time zone 'America/Halifax') - interval '1 millisecond') then
     raise exception 'membership not activated';
   end if;
   update public.members set membership_status='inactive' where member_id='registry-smoke-test';
