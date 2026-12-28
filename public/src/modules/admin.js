@@ -26,6 +26,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
 
     const PROJECT_STATUSES = ['Pending', 'Submitted', 'Under Review', 'Approved', 'Revisions Requested', 'Rejected', 'Resubmitted'];
     let allMembers = [];
+    let membershipRegistryEnabled = false;
     let allProjects = [];
 
     projectStatusFilter.innerHTML += PROJECT_STATUSES.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
@@ -62,8 +63,8 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
       return `<div class="admin-action-group">
         ${u.membershipStatus === 'active'
           ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="lapse">Mark Lapsed</button>`
-          : `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="activate">Activate</button>`}
-        ${u.membershipOffer?.canRenew ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="renew">Record Renewal</button>` : ''}
+          : membershipRegistryEnabled ? '<a href="#registryPanel">Record payment</a>' : `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="activate">Activate</button>` }
+        ${!membershipRegistryEnabled && u.membershipOffer?.canRenew ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="renew">Record Renewal</button>` : ''}
         <button type="button" class="text-danger-btn admin-mini-danger member-action-btn" data-id="${esc(u.memberId)}" data-action="deactivate">Deactivate</button>
       </div>`;
     }
@@ -190,6 +191,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
       try {
         const data = await api('/api/admin/members');
         allMembers = data.users || [];
+        membershipRegistryEnabled = !!data.membershipRegistryEnabled;
         populateProjectMemberSelect();
         renderMembers();
       } catch (e) {
@@ -436,6 +438,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
 
     refreshOverviewBtn.addEventListener('click', loadOverview);
     refreshMembersBtn.addEventListener('click', loadMembers);
+    document.addEventListener('membership-registry-changed', () => { loadMembers(); loadOverview(); });
     refreshProjectsBtn.addEventListener('click', loadProjects);
     [memberSearch, memberStatusFilter, memberNetworkFilter].forEach(el => el.addEventListener('input', renderMembers));
     [projectSearch, projectStatusFilter, projectVisibilityFilter].forEach(el => el.addEventListener('input', renderProjects));
