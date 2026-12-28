@@ -55,7 +55,7 @@ function preparePayment(result, { auto = false, now = new Date() } = {}) {
 function paidYear(date, newMember) {
   const cal = membershipCalendar(date);
   if (cal.year === 2026 && cal.month >= 11) return 2027;
-  return new Date(membershipExpiryDate({ now: date, newMember, renewal: true })).getUTCFullYear();
+  return membershipCalendar(new Date(membershipExpiryDate({ now: date, newMember, renewal: true }))).year;
 }
 
 function createMembershipRegistry({ db, zeffy, findUserByEmail, studentVerificationOk,
