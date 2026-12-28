@@ -3457,15 +3457,15 @@ async function activateMembership(email, paymentCustomerId, paymentReferenceId, 
   // A payment may only ever be consumed once, even if the webhook is replayed
   // after the membership expires or is cancelled.
   if (paymentReferenceId && user.subscriptionId === paymentReferenceId) return true;
-  // A first-time member has no memberSince yet (their member ID was only just
-  // issued). The July-1 bonus applies to them, not to lapsed-member renewals.
-  const newMember = !user || !user.memberSince;
+  // Only staff can restore a deactivated account; a payment must not do so.
+  if (user.accountStatus === 'deactivated') return false;
+  const newMember = !user.memberSince;
   const updates = {
     accountStatus: 'active',
     membershipStatus: 'active',
-    // The July bonus applies to paid first-time enrolments only. Accounts
-    // manually activated by NSPA always end on 31 December this year.
-    membershipExpiry: membershipExpiryDate({ newMember: newMember && !nspaActivation }),
+    // December renewals (including staff-recorded payments) cover next year.
+    // The July bonus is retained for first-time online enrolments.
+    membershipExpiry: membershipExpiryDate({ newMember: newMember && !nspaActivation, renewal: true, previousExpiry: user.membershipExpiry }),
   };
   if (paymentCustomerId) updates.paymentCustomerId = paymentCustomerId;
   if (paymentReferenceId) updates.subscriptionId = paymentReferenceId;
