@@ -6,7 +6,7 @@ const { registerMineralOccurrenceRoutes } = require('../server/routes/mineralOcc
 const point = i => ({
   type: 'Feature',
   geometry: { type: 'Point', coordinates: [-63, 45] },
-  properties: { geo_id: i, occ_num: 'TEST-' + i, name: 'Synthetic occurrence', comm_prim: 'Au', occ_type: 'Occurrence' },
+  properties: { objectid: i, geo_num: 'G-' + i, occ_num: 'TEST-' + i, name: 'Synthetic occurrence', comm_prim: 'Au', occ_type: 'Occurrence' },
 });
 const collection = features => ({ type: 'FeatureCollection', features });
 const snapshot = JSON.stringify({
@@ -19,7 +19,13 @@ test('live service pages beyond 2000 and retains expected popup properties', asy
   const offsets = [];
   const service = createMineralOccurrenceService({
     fetchImpl: async url => {
-      const offset = Number(new URL(url).searchParams.get('resultOffset'));
+      const request = new URL(url);
+      assert.equal(request.origin + request.pathname, 'https://fisher.novascotia.ca/server/rest/services/Hosted/DBO_MODB_PROD/FeatureServer/0/query');
+      if (request.searchParams.get('returnCountOnly') === 'true') return response({ count: 2002 });
+      assert.equal(request.searchParams.get('orderByFields'), 'objectid ASC');
+      assert.ok(request.searchParams.get('outFields').startsWith('objectid,geo_num,'));
+      assert.equal(request.searchParams.get('outSR'), '4326');
+      const offset = Number(request.searchParams.get('resultOffset'));
       offsets.push(offset);
       return response(collection(Array.from({ length: offset === 0 ? 2000 : 2 }, (_, i) => point(offset + i))));
     },
@@ -40,8 +46,9 @@ test('network failure loads labeled official snapshot and retries live later', a
     geojsonPath: 'fixture.geojson',
     readFile: async () => snapshot,
     now: () => time,
-    fetchImpl: async () => {
+    fetchImpl: async url => {
       if (!available) throw new Error('fetch failed');
+      if (new URL(url).searchParams.get('returnCountOnly') === 'true') return response({ count: 1 });
       return response(collection([point(1)]));
     },
   });
@@ -77,8 +84,9 @@ test('retains and labels last known live data during refresh failure', async () 
   let time = 0;
   const service = createMineralOccurrenceService({
     now: () => time,
-    fetchImpl: async () => {
+    fetchImpl: async url => {
       if (!available) throw new Error('fetch failed');
+      if (new URL(url).searchParams.get('returnCountOnly') === 'true') return response({ count: 1 });
       return response(collection([point(1)]));
     },
   });
@@ -110,4 +118,19 @@ test('actual official v13 snapshot loads all points and unique occurrence IDs', 
   const north = data.features.filter(f => f.properties.ID === 'E08-012');
   assert.equal(north.length, 2);
   assert.ok(north.every(f => f.properties.Name === 'North Lochaber' && f.properties.Commodity === 'Fe' && f.properties.county === 'Antigonish'));
+});
+
+test('rejects incomplete pagination and falls back rather than labeling partial records live', async () => {
+  const service = createMineralOccurrenceService({
+    geojsonPath: 'fixture.geojson',
+    readFile: async () => snapshot,
+    fetchImpl: async url => {
+      const params = new URL(url).searchParams;
+      if (params.get('returnCountOnly') === 'true') return response({ count: 2002 });
+      return response(collection(params.get('resultOffset') === '0' ? [point(1)] : []));
+    },
+  });
+  const meta = await service.getMetadata();
+  assert.equal(meta.fallback, true);
+  assert.equal(meta.count, 1);
 });
