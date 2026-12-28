@@ -56,7 +56,10 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'
 const REFERENCE_DIR = path.join(ROOT_DIR, 'data', 'reference');
 const DATA_DRIVER = supabase.dataDriver();
 const USE_SUPABASE = DATA_DRIVER === 'supabase';
-const mineralOccurrences = createMineralOccurrenceService({ geojsonPath: path.join(REFERENCE_DIR, 'mineral-occurrences.geojson') });
+const mineralOccurrences = createMineralOccurrenceService({
+  geojsonPath: path.join(REFERENCE_DIR, 'mineral-occurrences.geojson'),
+  sourceMode: process.env.MINERAL_OCCURRENCES_SOURCE === 'live' ? 'live' : 'snapshot',
+});
 const explorationLicences = createExplorationLicenceService();
 
 const tempPathFor = target => `${target}.${process.pid}.tmp`;
