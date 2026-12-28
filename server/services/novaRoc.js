@@ -1,5 +1,3 @@
-const cheerio = require('cheerio');
-
 function normalizeTenure(value) {
   return String(value || '').trim().toUpperCase();
 }
@@ -16,12 +14,31 @@ async function fetchNovaRocSearchMetadata(tenureNumber) {
   if (!response.ok) return {};
 
   const html = await response.text();
-  const $ = cheerio.load(html);
+  const { parse } = await import('parse5');
   const rows = [];
-  $('table tr').each((_, tr) => {
-    const cells = $(tr).find('td,th').map((__, cell) => $(cell).text().trim()).get();
+  // Parse only the table cells required for the tenure location. A stack
+  // preserves document order and avoids recursion on deeply nested HTML.
+  function descendants(node, predicate) {
+    const result = [];
+    const pending = [...(node.childNodes || [])].reverse();
+    while (pending.length) {
+      const child = pending.pop();
+      if (predicate(child)) result.push(child);
+      for (let i = (child.childNodes || []).length - 1; i >= 0; i--) pending.push(child.childNodes[i]);
+    }
+    return result;
+  }
+  for (const row of descendants(parse(html), node => {
+    if (node.tagName !== 'tr') return false;
+    for (let parent = node.parentNode; parent; parent = parent.parentNode) {
+      if (parent.tagName === 'table') return true;
+    }
+    return false;
+  })) {
+    const cells = descendants(row, node => node.tagName === 'td' || node.tagName === 'th')
+      .map(cell => descendants(cell, node => node.nodeName === '#text').map(node => node.value).join('').trim());
     if (cells.length) rows.push(cells);
-  });
+  }
 
   let location = '';
   for (const row of rows) {

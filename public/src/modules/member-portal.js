@@ -682,9 +682,13 @@ if (location.pathname === '/dashboard.html') {
                   <input type="text" id="rs-stage-${esc(p.id)}" name="projectStage" value="${esc(p.projectStage || '')}" />
                 </div>
                 <div class="field">
-                  <label for="rs-commodities-${esc(p.id)}">Commodities</label>
-                  <input type="text" id="rs-commodities-${esc(p.id)}" name="commodities" value="${esc(p.commodities || '')}"
-                         placeholder="Comma separated" />
+                  <label for="rs-primary-${esc(p.id)}">Primary commodity code</label>
+                  <input type="text" id="rs-primary-${esc(p.id)}" name="primaryCommodity" value="${esc(p.primaryCommodity || '')}" placeholder="Au" />
+                  <p class="form-hint">${p.primaryCommodityConfirmed === false && p.primaryCommodity ? 'Existing primary is provisional; confirm before saving.' : 'The primary code determines the map colour.'}</p>
+                </div>
+                <div class="field">
+                  <label for="rs-commodities-${esc(p.id)}">Secondary commodity codes</label>
+                  <input type="text" id="rs-commodities-${esc(p.id)}" name="secondaryCommodities" value="${esc(String(p.commodities || '').split(',').map(c => c.trim()).filter(c => c && c.toLowerCase() !== String(p.primaryCommodity || '').toLowerCase()).join(', '))}" placeholder="Ag, Cu" />
                 </div>
                 <div class="field">
                   <label for="rs-deposits-${esc(p.id)}">Deposit types</label>

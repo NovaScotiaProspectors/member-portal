@@ -8,7 +8,6 @@
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
-const archiver = require('archiver');
 
 // Core application data included in every backup.
 const CORE_ITEMS = ['users.xlsx', 'projects.xlsx', 'submissions.json'];
@@ -21,10 +20,11 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
  * {directory, name} for whole trees; missing paths are skipped rather than
  * failing the whole backup.
  */
-function writeArchive(targetPath, entries) {
+async function writeArchive(targetPath, entries) {
+  const { ZipArchive } = await import('archiver');
   return new Promise((resolve, reject) => {
     const output = fsSync.createWriteStream(targetPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
 
     output.on('close', () => resolve({ path: targetPath, bytes: archive.pointer() }));
     output.on('error', reject);

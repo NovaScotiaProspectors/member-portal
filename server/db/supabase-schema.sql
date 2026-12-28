@@ -41,6 +41,7 @@ create table if not exists projects (
   operator text not null default '',
   tenures_text text not null default '',
   commodities_text text not null default '',
+  primary_commodity text,
   deposit_types_text text not null default '',
   project_stage text not null default '',
   resource_estimate text not null default '',
@@ -59,6 +60,11 @@ create table if not exists projects (
 
 -- Existing deployments: add the column without touching any existing row.
 alter table projects add column if not exists data_room_url text not null default '';
+-- Explicit primary commodity; leave ambiguous legacy multi-code records unconfirmed.
+alter table projects add column if not exists primary_commodity text;
+update projects set primary_commodity = btrim(commodities_text)
+where primary_commodity is null and btrim(commodities_text) <> ''
+  and position(',' in commodities_text) = 0;
 
 create index if not exists projects_member_idx on projects (member_id);
 create index if not exists projects_status_idx on projects (status, archived);

@@ -234,3 +234,91 @@ test('id, tenures and documents are not editable by anyone', () => {
   assert.equal(result.ok, true);
   assert.deepEqual(result.changedFields, [], 'none of these are editable through this path');
 });
+
+/* Primary commodity is canonical array entry zero, across API and map. */
+const { normalizeSubmissionCommodities } = require('../server/projectEdits');
+
+test('explicit primary wins over alphabetical checkbox and stale array order', () => {
+  assert.deepEqual(normalizeSubmissionCommodities({
+    primaryCommodity: 'Au', secondaryCommodities: ['Ag', 'Cu', 'au', 'AG'],
+    commodities: ['Ag', 'Au', 'Cu'],
+  }), { ok: true, commodities: ['Au', 'Ag', 'Cu'] });
+});
+
+test('primary only is valid; missing or ambiguous primaries are rejected', () => {
+  assert.deepEqual(normalizeSubmissionCommodities({ primaryCommodity: 'Li' }),
+    { ok: true, commodities: ['Li'] });
+  for (const primaryCommodity of ['', ' ', ['Au', 'Ag'], 'Au, Ag', null]) {
+    assert.equal(normalizeSubmissionCommodities({ primaryCommodity, commodities: ['Au'] }).ok, false);
+  }
+  assert.equal(normalizeSubmissionCommodities({ primaryCommodity: 'Au', secondaryCommodities: 'Ag' }).ok, false);
+});
+
+test('legacy lists and member edits preserve the explicit first code', () => {
+  assert.deepEqual(normalizeSubmissionCommodities({ commodities: 'Cu, Ag, Au' }),
+    { ok: true, commodities: ['Cu', 'Ag', 'Au'] });
+  const result = planProjectEdit({ isOwner: true, body: { commodities: 'Au, Ag, Cu' } });
+  assert.deepEqual(result.changes.commodities, ['Au', 'Ag', 'Cu']);
+});
+
+test('new submission array survives JSON and comma-separated storage and colours by primary', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = fs.readFileSync(require('node:path').join(__dirname, '../public/src/modules/map.js'), 'utf8');
+  const color = vm.runInNewContext(source.slice(source.indexOf('    function projectCommodityColor'),
+    source.indexOf('    // Below this zoom')) + '\nprojectCommodityColor');
+  for (const [primary, secondaries, expected] of [
+    ['Au', ['Ag', 'Cu'], '#FFD700'], ['Ag', ['Au'], '#D7DCE2'], ['Cu', ['Ag', 'Au'], '#E67E22'],
+  ]) {
+    const result = normalizeSubmissionCommodities({ primaryCommodity: primary, secondaryCommodities: secondaries });
+    assert.equal(color(JSON.parse(JSON.stringify(result.commodities))), expected);
+    assert.equal(color(result.commodities.join(', ')), expected);
+  }
+});
+
+test('submission controls exclude primary from the secondary list even after changing primary', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const source = fs.readFileSync(require('node:path').join(__dirname, '../public/src/modules/script.js'), 'utf8');
+  // Minimal DOM harness executing the real form control code, not a reimplementation of selection.
+  function node(tag = '') {
+    const classes = new Set();
+    return {
+      tag, children: [], dataset: {}, style: {}, value: '', checked: false, disabled: false, events: {},
+      classList: {
+        toggle(c, force) { const on = force === undefined ? !classes.has(c) : force; on ? classes.add(c) : classes.delete(c); return on; },
+        contains(c) { return classes.has(c); }, remove(c) { classes.delete(c); },
+      },
+      appendChild(child) { this.children.push(child); child.remove=()=>{this.children=this.children.filter(c=>c!==child)}; },
+      replaceChildren() { this.children = []; },
+      addEventListener(e, f) { this.events[e] = f; }, setAttribute(){},
+      querySelector(selector) { if (selector==='input') return this.children[0].children[0]; return this.text; },
+      querySelectorAll(selector) {
+        return this.children.filter(c=>c.className === 'commodity-item'
+          && (selector !== '.commodity-item.checked' || c.classList.contains('checked')));
+      },
+    };
+  }
+  const nodes = Object.fromEntries(['primaryCommodity','commodityBtn','commodityList','commoditySearch','commodityEmpty'].map(id=>[id,node()]));
+  nodes.commodityBtn.text = node();
+  const document = { getElementById: id=>nodes[id], createElement: node, createTextNode: text=>({text}),
+    addEventListener(){} };
+  const { buildCommodities, selectedSecondaryCommodities } = vm.runInNewContext(source.slice(
+    source.indexOf('const primaryCommodity = document.getElementById'), source.indexOf('// Pull the commodity + deposit-type options'))
+    + '\n({ buildCommodities, selectedSecondaryCommodities })', { document });
+  buildCommodities(['Ag','Au','Cu','au']);
+  assert.equal(nodes.primaryCommodity.children.length, 4);
+  nodes.primaryCommodity.value='Au';
+  nodes.primaryCommodity.events.change();
+  const [silver,gold,copper]=nodes.commodityList.children;
+  assert.equal(gold.querySelector('input').disabled,true);
+  const check = item => { const input=item.querySelector('input');input.checked=true;input.events.change(); };
+  check(silver);check(copper);
+  assert.deepEqual(Array.from(selectedSecondaryCommodities()),['Ag','Cu']);
+  nodes.primaryCommodity.value='Ag';nodes.primaryCommodity.events.change();
+  assert.equal(silver.querySelector('input').checked,false);
+  assert.equal(gold.querySelector('input').disabled,false);
+  assert.deepEqual(Array.from(selectedSecondaryCommodities()),['Cu']);
+  check(gold);
+  assert.deepEqual(Array.from(selectedSecondaryCommodities()),['Au','Cu']);
+});

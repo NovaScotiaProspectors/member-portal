@@ -6,6 +6,7 @@ const ExcelJS = require('exceljs');
 const cookieParser = require('cookie-parser');
 const { registerPageRoutes } = require('./routes/pages');
 const { registerTenureRoutes } = require('./routes/tenure');
+const { registerGeologyRoutes } = require('./routes/geology');
 const { normalizeTenure, fetchTenureGeoJSON } = require('./services/novaRoc');
 const { createMineralOccurrenceService } = require('./services/mineralOccurrences');
 const { registerMineralOccurrenceRoutes } = require('./routes/mineralOccurrences');
@@ -28,7 +29,7 @@ const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
 const { createWixAuth } = require('./services/wixAuth');
 const { clampInt } = require('./utils/numbers');
-const { parseDataRoomUrl, planProjectEdit } = require('./projectEdits');
+const { parseDataRoomUrl, normalizeSubmissionCommodities, resolveProjectCommodityFields, planProjectEdit } = require('./projectEdits');
 const { nextQuery } = require('./utils/nextPath');
 const { membershipExpiryDate } = require('./membershipExpiry');
 
@@ -55,7 +56,10 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'
 const REFERENCE_DIR = path.join(ROOT_DIR, 'data', 'reference');
 const DATA_DRIVER = supabase.dataDriver();
 const USE_SUPABASE = DATA_DRIVER === 'supabase';
-const mineralOccurrences = createMineralOccurrenceService({ geojsonPath: path.join(REFERENCE_DIR, 'mineral-occurrences.geojson') });
+const mineralOccurrences = createMineralOccurrenceService({
+  geojsonPath: path.join(REFERENCE_DIR, 'mineral-occurrences.geojson'),
+  sourceMode: process.env.MINERAL_OCCURRENCES_SOURCE === 'live' ? 'live' : 'snapshot',
+});
 const explorationLicences = createExplorationLicenceService();
 
 const tempPathFor = target => `${target}.${process.pid}.tmp`;
@@ -227,6 +231,7 @@ function loadEnvFile(filePath) {
 }
 
 registerTenureRoutes(app);
+registerGeologyRoutes(app);
 
 const PROJECTS_XLSX = path.join(DATA_DIR, 'projects.xlsx');
 const PROJECT_HEADERS = [
@@ -396,6 +401,7 @@ function supabaseProjectToRow(project) {
     operator: project.operator || '',
     tenures: project.tenures_text || '',
     commodities: project.commodities_text || '',
+    primaryCommodity: project.primary_commodity,
     depositTypes: project.deposit_types_text || '',
     projectStage: project.project_stage || '',
     resourceEstimate: project.resource_estimate || '',
@@ -423,6 +429,7 @@ function submissionToProjectRow(submission, id = submission.id) {
     operator: submission.operator || '',
     tenures_text: listText(submission.tenures),
     commodities_text: listText(submission.commodities),
+    primary_commodity: submission.primaryCommodity || null,
     deposit_types_text: listText(submission.depositTypes),
     project_stage: submission.projectStage || '',
     resource_estimate: submission.resourceEstimate || '',
@@ -435,38 +442,25 @@ function submissionToProjectRow(submission, id = submission.id) {
   };
 }
 
-// `data_room_url` was added after the original Supabase schema. Deployments
-// that have not run the migration must still be able to save projects: the
-// canonical link also lives in project_submissions.payload, so omit only the
-// redundant projects-table column until the database schema is upgraded.
-let supabaseHasProjectDataRoomColumn = true;
-
-function missingProjectDataRoomColumn(error) {
-  const message = String(error && error.message || '').toLowerCase();
-  return message.includes('data_room_url') && (
-    message.includes('does not exist') ||
-    message.includes('schema cache')
-  );
-}
-
-function withoutProjectDataRoomColumn(row) {
-  const copy = { ...row };
-  delete copy.data_room_url;
-  return copy;
-}
-
+// Keep the submission payload usable during a staged migration. Retry only
+// for a known missing optional column; never swallow unrelated database errors.
+const missingProjectColumns = new Set();
 async function writeSupabaseProject(write, row) {
-  if (!supabaseHasProjectDataRoomColumn) {
-    return write(withoutProjectDataRoomColumn(row));
-  }
-
-  try {
-    return await write(row);
-  } catch (error) {
-    if (!missingProjectDataRoomColumn(error)) throw error;
-    supabaseHasProjectDataRoomColumn = false;
-    console.warn('Supabase projects.data_room_url is not migrated; using project submission payload storage.');
-    return write(withoutProjectDataRoomColumn(row));
+  const patch = { ...row };
+  for (const column of missingProjectColumns) delete patch[column];
+  for (;;) {
+    try {
+      return await write(patch);
+    } catch (error) {
+      const message = String(error && error.message || '').toLowerCase();
+      const missing = ['data_room_url', 'primary_commodity'].find(column =>
+        Object.hasOwn(patch, column) && message.includes(column) &&
+        (message.includes('does not exist') || message.includes('schema cache')));
+      if (!missing) throw error;
+      if (missing !== 'primary_commodity') missingProjectColumns.add(missing);
+      delete patch[missing];
+      console.warn(`Supabase projects.${missing} is not migrated; using project submission payload storage.`);
+    }
   }
 }
 
@@ -699,10 +693,15 @@ app.post('/api/projects', requireMemberApi, parseProjectSubmission, async (req, 
     const dataRoom = parseDataRoomUrl(req.projectPayload.dataRoomUrl);
     if (!dataRoom.ok) return res.status(400).json({ error: dataRoom.error });
 
+    const selected = normalizeSubmissionCommodities(req.projectPayload);
+    if (!selected.ok) return res.status(400).json({ error: selected.error });
+    // Store the explicit primary in the submission and projects table;
+    // retain the ordered array for existing filters and integrations.
+    const { primaryCommodity, secondaryCommodities, ...payload } = req.projectPayload;
     const submission = await saveProjectSubmission({
       owner: req.user,
       actor: req.user,
-      payload: { ...req.projectPayload, dataRoomUrl: dataRoom.value },
+      payload: { ...payload, primaryCommodity: selected.commodities[0], commodities: selected.commodities, dataRoomUrl: dataRoom.value },
     });
 
     res.status(201).json({ ok: true, id: submission.id });
@@ -735,15 +734,16 @@ app.put('/api/projects/:id', requireMemberOrAdminApi, async (req, res) => {
     const admin = isAdmin(req.user);
     const owns = submission.memberId === req.user.memberId;
 
-    const plan = planProjectEdit({ body: req.body, isOwner: owns, isAdmin: admin });
+    const rows = await listProjects();
+    const row = rows.find(p => p.id === submission.id);
+    const current = resolveProjectCommodityFields(row || {}, submission);
+    const plan = planProjectEdit({ body: req.body, isOwner: owns, isAdmin: admin, currentCommodities: current.commodities });
     if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
 
     if (plan.changes.status !== undefined && !PROJECT_STATUSES.includes(plan.changes.status)) {
       return res.status(400).json({ error: `Status must be one of: ${PROJECT_STATUSES.join(', ')}.` });
     }
 
-    const rows = await listProjects();
-    const row = rows.find(p => p.id === submission.id);
     const status = row ? row.status : 'Pending';
     const resubmit = !!req.body.resubmit;
 
@@ -755,6 +755,10 @@ app.put('/api/projects/:id', requireMemberOrAdminApi, async (req, res) => {
       });
     }
 
+    // Keep payload aligned with any direct Supabase changes before applying
+    // the edit. An unrelated edit must not confirm an inferred primary.
+    submission.commodities = current.commodities;
+    submission.primaryCommodity = current.primaryCommodityConfirmed ? current.primaryCommodity : null;
     Object.assign(submission, plan.changes);
     submission.updatedAt = new Date().toISOString();
 
@@ -771,7 +775,7 @@ app.put('/api/projects/:id', requireMemberOrAdminApi, async (req, res) => {
     }
 
     await writeSubmissions(submissions);
-    await syncProjectRow(submission);
+    await syncProjectRow(submission, plan.changedFields.includes('commodities'));
 
     if (admin) {
       await syncProjectAdminCells(submission, plan.changes, status);
@@ -819,14 +823,17 @@ app.put('/api/projects/:id', requireMemberOrAdminApi, async (req, res) => {
 });
 
 // Mirror edited fields back into projects.xlsx so the sheet stays the record.
-async function doSyncProjectRow(submission) {
+async function doSyncProjectRow(submission, updateCommodities) {
   if (USE_SUPABASE) {
     const updated = await writeSupabaseProject(
       patch => supabase.update('projects', supabase.eq('id', submission.id), patch),
       {
         title: submission.project || '',
         operator: submission.operator || '',
-        commodities_text: listText(submission.commodities),
+        ...(updateCommodities ? {
+          commodities_text: listText(submission.commodities),
+          primary_commodity: submission.primaryCommodity || null,
+        } : {}),
         deposit_types_text: listText(submission.depositTypes),
         project_stage: submission.projectStage || '',
         resource_estimate: submission.resourceEstimate || '',
@@ -846,7 +853,7 @@ async function doSyncProjectRow(submission) {
     if (cellText(row.getCell(PROJECT_ID_COL)) !== submission.id) return;
     row.getCell(8).value = submission.project || '';
     row.getCell(9).value = submission.operator || '';
-    row.getCell(11).value = listText(submission.commodities);
+    if (updateCommodities) row.getCell(11).value = listText(submission.commodities);
     row.getCell(12).value = listText(submission.depositTypes);
     row.getCell(13).value = submission.projectStage || '';
     row.getCell(14).value = submission.resourceEstimate || '';
@@ -862,8 +869,8 @@ async function doSyncProjectRow(submission) {
   return updated;
 }
 
-function syncProjectRow(submission) {
-  const run = projectsWriteChain.catch(() => {}).then(() => doSyncProjectRow(submission));
+function syncProjectRow(submission, updateCommodities) {
+  const run = projectsWriteChain.catch(() => {}).then(() => doSyncProjectRow(submission, updateCommodities));
   projectsWriteChain = run.catch(() => {});
   return run;
 }
@@ -1892,23 +1899,27 @@ async function loadAllProjects() {
         supabase.select('projects', 'select=*&order=created_at.desc'),
         readSubmissions(),
       ]);
-      const dataRooms = new Map(submissions.map(item => [item.id, item.dataRoomUrl || '']));
+      const byId = new Map(submissions.map(item => [item.id, item]));
       const out = rows.map(row => {
         const project = supabaseProjectToRow(row);
-        project.dataRoomUrl ||= dataRooms.get(project.id) || '';
-        return project;
+        const submission = byId.get(project.id) || {};
+        project.dataRoomUrl ||= submission.dataRoomUrl || '';
+        const resolved = resolveProjectCommodityFields(project, submission);
+        return { ...project, ...resolved, commodities: resolved.commodities.join(', ') };
       });
       projectsCache = { rows: out, at: Date.now() };
       return out;
     }
 
-    const { ws } = await getProjectsSheet();
+    const [{ ws }, submissions] = await Promise.all([getProjectsSheet(), readSubmissions()]);
+    const byId = new Map(submissions.map(item => [item.id, item]));
     const out = [];
     ws.eachRow((row, n) => {
       if (n === 1) return;
       const obj = projectRowToObj(row);
       if (!obj.id) return;
-      out.push(obj);
+      const resolved = resolveProjectCommodityFields(obj, byId.get(obj.id) || {});
+      out.push({ ...obj, ...resolved, commodities: resolved.commodities.join(', ') });
     });
     out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     projectsCache = { rows: out, at: Date.now() };
@@ -2185,9 +2196,7 @@ function buildProjectRecord(submission, row, { includeGeometry = false } = {}) {
     shared: row.shared,
     ownedByViewer: row.ownedByViewer,
     projectStage: row.projectStage || submission.projectStage || '',
-    commodities: Array.isArray(submission.commodities)
-      ? submission.commodities
-      : splitListValue(submission.commodities),
+    ...resolveProjectCommodityFields(row, submission),
     depositTypes: (Array.isArray(submission.depositTypes)
       ? submission.depositTypes
       : splitListValue(submission.depositTypes)
@@ -2912,15 +2921,20 @@ app.post('/api/admin/projects', requireAdminApi, async (req, res) => {
     const dataRoom = parseDataRoomUrl(req.body.dataRoomUrl);
     if (!dataRoom.ok) return res.status(400).json({ error: dataRoom.error });
 
+    const selected = normalizeSubmissionCommodities({
+      ...req.body,
+      ...(typeof req.body.secondaryCommodities === 'string' ? { secondaryCommodities: splitListValue(req.body.secondaryCommodities) } : {}),
+    });
+    if (!selected.ok) return res.status(400).json({ error: selected.error });
+
     const payload = {
       project: title,
       dataRoomUrl: dataRoom.value,
       operator: clampText(req.body.operator, 120),
       description: clampText(req.body.description, 4000),
       tenures,
-      commodities: Array.isArray(req.body.commodities)
-        ? req.body.commodities.map(item => clampText(item, 120)).filter(Boolean)
-        : splitListValue(req.body.commodities).map(item => clampText(item, 120)).filter(Boolean),
+      primaryCommodity: selected.commodities[0],
+      commodities: selected.commodities,
       depositTypes: Array.isArray(req.body.depositTypes)
         ? req.body.depositTypes.map(item => clampText(item, 120)).filter(Boolean)
         : splitListValue(req.body.depositTypes).map(item => clampText(item, 120)).filter(Boolean),

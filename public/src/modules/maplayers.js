@@ -127,7 +127,9 @@ function mineralCommodityColor(commodity) {
 }
   function mineralOccurrenceLayer() {
     const layer = L.geoJSON(null, {
+      attribution: 'Contains information licensed under the <a href="https://novascotia.ca/opendata/licence.asp">Open Government Licence – Nova Scotia</a>',
       pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+        bubblingMouseEvents: false,
         radius: 5,
         weight: 1.5,
         color: '#111',
@@ -187,7 +189,7 @@ function mineralCommodityColor(commodity) {
     });
     fetch('/api/mineral-occurrences')
       .then(r => {
-        if (!r.ok) throw new Error('Mineral occurrences are not imported.');
+        if (!r.ok) throw new Error('Provincial mineral occurrences are temporarily unavailable.');
         return r.json();
       })
       .then(geojson => layer.addData(geojson))
@@ -199,6 +201,7 @@ function mineralCommodityColor(commodity) {
 function otherExplorationLicencesLayer() {
   const layer = L.geoJSON(null, {
     style: {
+      bubblingMouseEvents: false,
       color: '#8a8a8a',
       weight: 1,
       opacity: 0.8,
@@ -271,6 +274,129 @@ function otherExplorationLicencesLayer() {
 
   return layer;
 }  
+  // Keep geology as lightweight image tiles. Identify the mapped polygon at a
+  // clicked point through our same-origin API; no province-wide vectors needed.
+  const geologyInfo = {
+    bedrock: {
+      label: 'Bedrock geology',
+      source: 'https://fletcher.novascotia.ca/arcgis/rest/services/geoscience/bedrockgeologyprovscale_new/MapServer/11',
+    },
+    surficial: {
+      label: 'Surficial geology',
+      source: 'https://fletcher.novascotia.ca/arcgis/rest/services/surficial/Surficial_Geology_Units/MapServer/16',
+    },
+  };
+
+  function geologyValue(unit, field) {
+    const value = firstProp(unit, [field]);
+    return /^(null|none|unknown|n\/a|<null>)$/i.test(value) ? '' : value;
+  }
+
+  function geologyUnitHtml(kind, unit) {
+    const value = field => geologyValue(unit, field);
+    const age = value('AGE_DESC') || [...new Set([value('AGE_MAX'), value('AGE_MIN')].filter(Boolean))].join(' – ');
+    const name = value(kind === 'bedrock' ? 'UNIT_NAME' : 'UNIT') || 'Unnamed mapped unit';
+    const rows = kind === 'bedrock' ? [
+      ['Map unit', value('TXT_LABEL')],
+      ['Age', age],
+      ['Formation', value('FORMATION')],
+      ['Group', value('GROUP_')],
+      ['Parent unit', value('PARENT')],
+      ['Terrane code', value('TERRANE_CD')],
+      ['Lithology', value('UNIT_DESC')],
+    ] : [
+      ['Unit type', value('UNIT_TYPE')],
+      ['Period', value('PERIOD')],
+      ['Stage', value('STAGE')],
+      ['Glaciation', value('GLACIATION')],
+      ['Age (ka)', value('AGE_KA')],
+      ['Material', value('UNIT_DESC')],
+      ['Origin', value('ORIGIN')],
+      ['Thickness', value('THICKNESS')],
+      ['Topography', value('TOPOGRAPHY')],
+    ];
+    return `
+      <h3 style="margin:0 0 8px;">${esc(name)}</h3>
+      <dl class="map-popup-facts">
+        ${rows.filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
+      </dl>`;
+  }
+
+  function geologyResultHtml(kind, result) {
+    const info = geologyInfo[kind];
+    const data = result.status === 'fulfilled' ? result.value : null;
+    const content = !data ? '<p>Could not load this layer. Please try again.</p>'
+      : !data.units.length ? '<p>No mapped unit at this location.</p>'
+      : data.units.map(unit => geologyUnitHtml(kind, unit)).join('');
+    return `<section style="margin-bottom:12px;">
+      <p class="map-legend-title">${esc(info.label)}</p>
+      ${content}
+      ${data?.truncated ? '<p>Additional units may be available from the source.</p>' : ''}
+      <p style="font-size:11px;"><a href="${info.source}" target="_blank" rel="noopener noreferrer">Source: Province of Nova Scotia</a></p>
+    </section>`;
+  }
+
+  function installGeologyIdentify(map, overlayInstances) {
+    let active = null;
+
+    function cancelActive() {
+      if (!active) return;
+      const previous = active;
+      active = null;
+      previous.controller.abort();
+      map.closePopup(previous.popup);
+    }
+
+    map.on('popupclose', event => {
+      if (active && event.popup === active.popup) {
+        active.controller.abort();
+        active = null;
+      }
+    });
+
+    map.on('layeradd layerremove', event => {
+      if (Object.keys(geologyInfo).some(kind => overlayInstances.get(kind) === event.layer)) {
+        cancelActive();
+      }
+    });
+
+    map.on('click', async event => {
+      const kinds = Object.keys(geologyInfo).filter(kind => {
+        const layer = overlayInstances.get(kind);
+        return layer && map.hasLayer(layer);
+      });
+      if (!kinds.length) return;
+      cancelActive();
+
+      const { lat, lng } = event.latlng;
+      const query = new URLSearchParams({ lat: lat.toFixed(7), lng: lng.toFixed(7) });
+      const controller = new AbortController();
+      // The shared popup CSS uses width:auto, so give geology content its
+      // own responsive width instead of changing other map popups.
+      const popupWidth = Math.max(0, Math.min(440, map.getSize().x - 48));
+      const articleStart = `<article class="map-popup" style="width:${popupWidth}px;max-width:calc(100vw - 48px);box-sizing:border-box;overflow-wrap:anywhere;">`;
+      const popup = L.popup({ maxWidth: 440, maxHeight: 360, className: 'map-popup-wrap' })
+        .setLatLng(event.latlng)
+        .setContent(`${articleStart}<p>Looking up geology…</p></article>`);
+      const pending = { controller, popup };
+      active = pending;
+      popup.openOn(map);
+
+      const results = await Promise.allSettled(kinds.map(async kind => {
+        const response = await fetch(`/api/geology/${kind}?${query}`, { signal: controller.signal });
+        if (!response.ok) throw new Error('Geology lookup failed');
+        const data = await response.json();
+        if (!Array.isArray(data.units)) throw new Error('Invalid geology data');
+        return data;
+      }));
+      if (active !== pending || controller.signal.aborted) return;
+      popup.setContent(`${articleStart}
+        ${kinds.map((kind, index) => geologyResultHtml(kind, results[index])).join('')}
+        <p style="font-size:11px;">Mapped geology is generalized; verify with the original source and field observations.</p>
+      </article>`);
+    });
+  }
+
   /* ── Base maps (mutually exclusive) ── */
   const baseLayers = [
     {
@@ -363,10 +489,12 @@ function otherExplorationLicencesLayer() {
     },
     {
       id: 'bedrock', label: 'Bedrock geology', group: 'Geology',
+      hint: 'Click the map to identify rock units',
       make: () => arcgis(`${GEOSCIENCE}/bedrockgeologyprovscale_new/MapServer`, { opacity: 0.55 }),
     },
     {
       id: 'surficial', label: 'Surficial geology', group: 'Geology',
+      hint: 'Click the map to identify surface deposits',
       make: () => arcgis(`${SURFICIAL}/Surficial_Geology_Units/MapServer`, { opacity: 0.55 }),
     },
     {
@@ -430,5 +558,5 @@ function otherExplorationLicencesLayer() {
     },
   ];
 
-  window.NSPAMapLayers = { baseLayers, overlays, ArcGISDynamicLayer, arcgis };
+  window.NSPAMapLayers = { baseLayers, overlays, ArcGISDynamicLayer, arcgis, installGeologyIdentify };
 })();

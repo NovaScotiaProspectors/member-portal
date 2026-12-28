@@ -92,16 +92,26 @@
         </div>
 
         <div style="margin-top: 18px;">
-          <p class="field-label" style="margin-bottom: 9px;">Target Commodity Type</p>
+          <div class="field full">
+            <label for="primaryCommodity">Primary Commodity (required)</label>
+            <select id="primaryCommodity" name="primaryCommodity" required disabled aria-describedby="primaryCommodityHint">
+              <option value="">Loading commodities…</option>
+            </select>
+            <p class="form-hint" id="primaryCommodityHint">Select one. This determines your project colour on the map.</p>
+          </div>
+        </div>
 
-          <div class="commodity-btn" id="commodityBtn">
-            <span class="commodity-btn-text">Select all that apply</span>
+        <div style="margin-top: 18px;">
+          <p class="field-label" id="secondaryCommodityLabel" style="margin-bottom: 9px;">Secondary Commodities (optional)</p>
+
+          <button type="button" class="commodity-btn" id="commodityBtn" aria-labelledby="secondaryCommodityLabel commodityBtnText" aria-controls="commodityList" aria-expanded="false" style="width:100%; text-align:left;" disabled>
+            <span class="commodity-btn-text" id="commodityBtnText">Select all that apply</span>
             <span class="commodity-btn-icon">
               <svg viewBox="0 0 12 8" width="12" height="8" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M1 1l5 5 5-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
               </svg>
             </span>
-          </div>
+          </button>
 
           <ul class="commodity-list" id="commodityList">
             <li class="commodity-search-row">

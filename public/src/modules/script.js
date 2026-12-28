@@ -553,75 +553,120 @@ stageCards.forEach(card => {
   });
 });
 
+const primaryCommodity = document.getElementById('primaryCommodity');
 const commodityBtn = document.getElementById('commodityBtn');
 const commodityList = document.getElementById('commodityList');
 const commodityBtnText = commodityBtn.querySelector('.commodity-btn-text');
 const commoditySearch = document.getElementById('commoditySearch');
 const commodityEmpty = document.getElementById('commodityEmpty');
 
-commodityBtn.addEventListener('click', () => {
-  commodityBtn.classList.toggle('open');
-  if (commodityBtn.classList.contains('open')) {
-    setTimeout(() => commoditySearch.focus(), 0);
-  }
-});
-
-commoditySearch.addEventListener('input', () => {
-  const query = commoditySearch.value.trim().toLowerCase();
-  commodityList.querySelectorAll('.commodity-item').forEach(item => {
-    const match = item.dataset.value.toLowerCase().includes(query);
-    item.style.display = match ? '' : 'none';
-  });
-});
-
-document.addEventListener('click', e => {
-  if (!commodityBtn.contains(e.target) && !commodityList.contains(e.target)) {
-    commodityBtn.classList.remove('open');
-  }
-});
-
-function updateCommodityButton() {
-  const checked = commodityList.querySelectorAll('.commodity-item.checked');
-  commodityBtn.classList.toggle('has-selection', checked.length > 0);
-  commodityBtnText.textContent =
-    checked.length > 0
-      ? checked.length === 1
-        ? checked[0].dataset.value
-        : `${checked.length} commodities selected`
-      : 'Select all that apply';
+function setCommodityDropdown(open) {
+  commodityBtn.classList.toggle('open', open);
+  commodityBtn.setAttribute('aria-expanded', String(open));
 }
 
-// Build the commodity checklist from the sheet data.
+commodityBtn.addEventListener('click', () => {
+  const open = !commodityBtn.classList.contains('open');
+  setCommodityDropdown(open);
+  if (open) setTimeout(() => commoditySearch.focus(), 0);
+});
+
+function refreshSecondaryCommodities() {
+  const primary = primaryCommodity.value.toLowerCase();
+  const query = commoditySearch.value.trim().toLowerCase();
+  commodityList.querySelectorAll('.commodity-item').forEach(item => {
+    const isPrimary = item.dataset.value.toLowerCase() === primary;
+    const check = item.querySelector('input');
+    if (isPrimary) {
+      check.checked = false;
+      item.classList.remove('checked');
+    }
+    check.disabled = isPrimary;
+    item.style.display = !isPrimary && item.dataset.value.toLowerCase().includes(query) ? '' : 'none';
+  });
+  updateCommodityButton();
+}
+
+commoditySearch.addEventListener('input', refreshSecondaryCommodities);
+primaryCommodity.addEventListener('change', refreshSecondaryCommodities);
+
+document.addEventListener('click', e => {
+  if (!commodityBtn.contains(e.target) && !commodityList.contains(e.target)) setCommodityDropdown(false);
+});
+commodityList.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    setCommodityDropdown(false);
+    commodityBtn.focus();
+  }
+});
+
+function selectedSecondaryCommodities() {
+  return [...commodityList.querySelectorAll('.commodity-item.checked')]
+    .filter(item => !item.querySelector('input').disabled && item.querySelector('input').checked)
+    .map(item => item.dataset.value);
+}
+
+function updateCommodityButton() {
+  const checked = selectedSecondaryCommodities();
+  commodityBtn.classList.toggle('has-selection', checked.length > 0);
+  commodityBtnText.textContent = checked.length === 1
+    ? checked[0]
+    : checked.length > 1 ? `${checked.length} commodities selected` : 'Select all that apply';
+}
+
+// Both controls use the same official commodity options, retaining their codes.
 function buildCommodities(list) {
   commodityList.querySelectorAll('.commodity-item, .commodity-empty').forEach(el => el.remove());
+  const seen = new Set();
+  const values = (Array.isArray(list) ? list : []).map(value => String(value).trim())
+    .filter(value => {
+      const key = value.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
-  if (!list || list.length === 0) {
-    const li = document.createElement('li');
-    li.className = 'commodity-empty';
-    li.textContent = 'No commodities found.';
-    commodityList.appendChild(li);
-    return;
-  }
+  primaryCommodity.replaceChildren();
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = values.length ? 'Select primary commodity' : 'No commodities found';
+  primaryCommodity.appendChild(placeholder);
+  primaryCommodity.disabled = !values.length;
+  commodityBtn.disabled = !values.length;
 
-  list.forEach(value => {
+  values.forEach(value => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = value;
+    primaryCommodity.appendChild(option);
+
     const li = document.createElement('li');
     li.className = 'commodity-item';
     li.dataset.value = value;
 
-    const check = document.createElement('span');
-    check.className = 'commodity-check';
-    check.textContent = '✓';
-
-    li.appendChild(check);
-    li.appendChild(document.createTextNode(value));
-
-    li.addEventListener('click', () => {
-      li.classList.toggle('checked');
+    const label = document.createElement('label');
+    label.style.cssText = 'display:flex; align-items:center; gap:12px; width:100%; cursor:pointer;';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.value = value;
+    check.style.cssText = 'width:20px; height:20px; flex-shrink:0; accent-color:var(--gold);';
+    label.appendChild(check);
+    label.appendChild(document.createTextNode(value));
+    li.appendChild(label);
+    check.addEventListener('change', () => {
+      li.classList.toggle('checked', check.checked);
       updateCommodityButton();
     });
 
     commodityList.appendChild(li);
   });
+  if (!values.length) {
+    const li = document.createElement('li');
+    li.className = 'commodity-empty';
+    li.textContent = 'No commodities found.';
+    commodityList.appendChild(li);
+  }
+  refreshSecondaryCommodities();
 }
 
 // Pull the commodity + deposit-type options from the Google Sheet on load.
@@ -633,6 +678,7 @@ async function loadFormOptions() {
   } catch (err) {
     console.error(err);
     if (commodityEmpty) commodityEmpty.textContent = 'Could not load commodities.';
+    primaryCommodity.options[0].textContent = 'Could not load commodities — refresh to retry';
   }
 
   try {
@@ -707,8 +753,16 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     return;
   }
 
-  const selectedCommodities = [...commodityList.querySelectorAll('.commodity-item.checked')]
-    .map(el => el.dataset.value);
+  const primary = primaryCommodity.value.trim();
+  if (!primary || primaryCommodity.disabled) {
+    showToast(primaryCommodity.disabled
+      ? 'Commodity options are unavailable. Please refresh and try again.'
+      : 'Please choose a primary commodity.', 'error');
+    primaryCommodity.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!primaryCommodity.disabled) primaryCommodity.focus();
+    return;
+  }
+  const secondary = selectedSecondaryCommodities();
 
   const submission = {
     memberId: signedInMember.memberId || '',
@@ -723,7 +777,10 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
       tenureNumber: e.tenureNumber,
       geojson:      e.geojson,
     })),
-    commodities:     selectedCommodities,
+    primaryCommodity: primary,
+    secondaryCommodities: secondary,
+    // Keep the ordered array for compatibility with the existing database/map.
+    commodities:     [primary, ...secondary],
     depositTypes:    getSelectedDepositTypes().map(s => s.value),
     projectStage:    document.getElementById('project-stage-select').value,
     resourceEstimate: document.getElementById('resource-estimate-id').value.trim(),
