@@ -6,6 +6,7 @@ const ExcelJS = require('exceljs');
 const cookieParser = require('cookie-parser');
 const { registerPageRoutes } = require('./routes/pages');
 const { registerTenureRoutes } = require('./routes/tenure');
+const { registerGeologyRoutes } = require('./routes/geology');
 const { normalizeTenure, fetchTenureGeoJSON } = require('./services/novaRoc');
 const { createMineralOccurrenceService } = require('./services/mineralOccurrences');
 const { registerMineralOccurrenceRoutes } = require('./routes/mineralOccurrences');
@@ -227,6 +228,7 @@ function loadEnvFile(filePath) {
 }
 
 registerTenureRoutes(app);
+registerGeologyRoutes(app);
 
 const PROJECTS_XLSX = path.join(DATA_DIR, 'projects.xlsx');
 const PROJECT_HEADERS = [
