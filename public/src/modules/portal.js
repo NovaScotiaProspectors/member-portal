@@ -93,6 +93,13 @@ window.NSPA = (function () {
     setTimeout(() => toast.classList.remove('show'), 3500);
   }
 
+  function fmtMembershipExpiry(iso, month = "short") {
+    if (!iso) return "—";
+    const value = String(iso);
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T12:00:00Z" : value);
+    return isNaN(d) ? esc(iso) : d.toLocaleDateString("en-CA", { year: "numeric", month, day: "numeric", timeZone: "America/Halifax" });
+  }
+
   function fmtDate(iso) {
     if (!iso) return '—';
     const d = new Date(iso);
@@ -186,7 +193,7 @@ window.NSPA = (function () {
   }
 
   return {
-    esc, api, showToast, fmtDate, fmtDateTime, fmtRelative, fmtSize,
+    esc, api, showToast, fmtDate, fmtMembershipExpiry, fmtDateTime, fmtRelative, fmtSize,
     debounce, statusBadge, notificationsChanged, favoriteButton, toggleFavorite,
     getSession, requireSession, signOut, cachedMember, cacheMember,
   };

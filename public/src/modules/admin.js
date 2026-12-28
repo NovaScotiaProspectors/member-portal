@@ -231,7 +231,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
           <tr>
             <td><strong>${esc(u.firstName)} ${esc(u.lastName)}</strong><br><span class="project-date">${esc(u.memberId)}</span></td>
             <td class="mono">${esc(u.email)}<br>${esc(u.phone) || '-'}</td>
-            <td>${statusBadge(u.membershipStatus)}<br><span class="project-date">${fmtDate(u.membershipExpiry)}</span><br><span class="project-date">Student: ${esc((u.studentVerification && u.studentVerification.status) || 'none')}</span></td>
+            <td>${statusBadge(u.membershipStatus)}<br><span class="project-date">${NSPA.fmtMembershipExpiry(u.membershipExpiry)}</span><br><span class="project-date">Student: ${esc((u.studentVerification && u.studentVerification.status) || 'none')}</span></td>
             <td>${(u.networkStatus || 'out') === 'joined' ? '<span class="status-badge status-active">Joined</span>' : '<span class="status-badge status-none">Out</span>'}</td>
             <td>${(u.accountStatus || 'active') === 'deactivated' ? '<span class="status-badge status-inactive">Deactivated</span>' : '<span class="status-badge status-active">Active</span>'}</td>
             <td>${memberActions(u)}</td>

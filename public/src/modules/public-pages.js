@@ -122,7 +122,7 @@ if (location.pathname === '/membership.html') {
           const offer = me.membershipOffer;
           if (m.isMember && !offer?.canRenew) {
             const expiry = m.membershipExpiry
-              ? new Date(m.membershipExpiry).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })
+              ? NSPA.fmtMembershipExpiry(m.membershipExpiry, 'long')
               : '';
             body.innerHTML = `
               <p class="section-label">Your Membership</p>

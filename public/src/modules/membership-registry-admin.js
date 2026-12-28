@@ -75,7 +75,7 @@
     allocation.elements.year.value=y?y+Number(m===12||(y===2026&&m===11)):new Date().getFullYear();
     const n=Number(p.quantity);
     const canAllocate=Number.isInteger(n)&&n>=1&&n<=20&&p.currency==='cad'&&Number(p.amount_cents)===n*(p.category==='regular'?3500:1500)&&p.paid_at;
-    $('registryRecipients').innerHTML=canAllocate?Array.from({length:n},(_,i)=>'<label>Recipient '+(i+1)+'<select name="recipient" required>'+registryOptions()+'</select></label>').join(''):'<p class="form-hint">This receipt cannot be allocated from its recorded details. Verify separately or close without allocation.</p>';
+    $('registryRecipients').innerHTML=canAllocate?Array.from({length:n},(_,i)=>'<div class="field"><label for="registryRecipient'+i+'">Recipient '+(i+1)+'</label><select id="registryRecipient'+i+'" name="recipient" required>'+registryOptions()+'</select></div>').join(''):'<p class="form-hint">This receipt cannot be allocated from its recorded details. Verify separately or close without allocation.</p>';
     allocation.querySelector('[data-action=allocate]').disabled=!canAllocate;
     allocation.scrollIntoView({block:'nearest',behavior:'smooth'});
   }
