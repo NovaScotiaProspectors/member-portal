@@ -36,10 +36,12 @@ function normalizeCollection(data) {
 
 function createMineralOccurrenceService({
   geojsonPath,
+  sourceMode = 'snapshot',
   fetchImpl = fetch,
   readFile = fs.readFile,
   now = Date.now,
 } = {}) {
+  if (!['snapshot', 'live'].includes(sourceMode)) throw new Error('Invalid mineral occurrence source mode.');
   let cache = null;
   let pending = null;
 
@@ -101,7 +103,7 @@ function createMineralOccurrenceService({
     }
     return {
       data: normalizeCollection({ type: 'FeatureCollection', features: allFeatures }),
-      metadata: { fallback: false, source: 'Province of Nova Scotia — live service', sourceUrl: MINERAL_OCCURRENCES_LAYER, updatedAt: new Date(now()).toISOString() },
+      metadata: { fallback: false, sourceMode: 'live', source: 'Province of Nova Scotia — live service', sourceUrl: MINERAL_OCCURRENCES_LAYER, updatedAt: new Date(now()).toISOString() },
     };
   }
 
@@ -118,7 +120,8 @@ function createMineralOccurrenceService({
     return {
       data: normalizeCollection(raw),
       metadata: {
-        fallback: true,
+        fallback: sourceMode === 'live',
+        sourceMode: 'snapshot',
         source: 'Province of Nova Scotia — official snapshot',
         version: raw.source.version,
         sourceUrl: raw.source.url,
@@ -132,6 +135,20 @@ function createMineralOccurrenceService({
     if (!pending) {
       pending = (async () => {
         let result;
+        // Use the versioned official snapshot without making any network
+        // requests unless live mode has been explicitly enabled.
+        if (sourceMode === 'snapshot') {
+          try {
+            result = await loadSnapshot();
+          } catch (snapshotError) {
+            console.warn('mineral occurrence snapshot unavailable:', snapshotError.message);
+            const error = new Error('Provincial mineral occurrences are temporarily unavailable.');
+            error.code = 'OCCURRENCES_UNAVAILABLE';
+            throw error;
+          }
+          cache = { ...result, expiresAt: now() + LIVE_TTL_MS };
+          return cache;
+        }
         try {
           result = await loadLive();
         } catch (liveError) {
