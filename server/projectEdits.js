@@ -14,7 +14,7 @@
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const MEMBER_EDITABLE_FIELDS = [
-  'project', 'operator', 'description', 'commodities', 'depositTypes',
+  'project', 'operator', 'description', 'commodities', 'primaryCommodity', 'depositTypes',
   'projectStage', 'resourceEstimate', 'resourceSource', 'website', 'dataRoomUrl',
 ];
 
@@ -90,7 +90,7 @@ function clampList(value) {
 
 /**
  * New submissions specify a primary code separately. The stored representation
- * remains an ordered commodity array: primary first, followed by secondaries.
+ * also retains an ordered commodity array for filters and legacy clients.
  * Legacy callers that send only the array retain their existing first entry.
  */
 function normalizeSubmissionCommodities(body = {}) {
@@ -114,6 +114,27 @@ function normalizeSubmissionCommodities(body = {}) {
   return { ok: true, commodities };
 }
 
+/** Resolve the table's explicit field ahead of the legacy submission payload.
+ * A null table value is intentionally unconfirmed; an absent column is a
+ * pre-migration deployment and can use the explicit submission payload.
+ * The complete commodity list is still available to filters and searches.
+ */
+function resolveProjectCommodityFields(row = {}, submission = {}) {
+  const tableHasPrimary = row.primaryCommodity !== undefined;
+  const explicit = row.primaryCommodityConfirmed === false ? ''
+    : clampText(tableHasPrimary ? row.primaryCommodity : submission.primaryCommodity, LIST_ITEM_MAX);
+  const listed = clampList(row.commodities !== undefined ? row.commodities : submission.commodities);
+  const primaryCommodity = explicit || listed[0] || '';
+  const seen = new Set();
+  const commodities = [primaryCommodity, ...listed].filter(value => {
+    const key = value.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { primaryCommodity, primaryCommodityConfirmed: !!explicit, commodities };
+}
+
 /** Which admin-only fields a request body is trying to set. */
 function attemptedAdminFields(body) {
   return ADMIN_ONLY_FIELDS.filter(field => body[field] !== undefined);
@@ -131,7 +152,7 @@ function attemptedAdminFields(body) {
  * @returns {{ ok: true, changes: object, changedFields: string[] }
  *          | { ok: false, status: number, error: string }}
  */
-function planProjectEdit({ body = {}, isOwner = false, isAdmin = false } = {}) {
+function planProjectEdit({ body = {}, isOwner = false, isAdmin = false, currentCommodities = [] } = {}) {
   if (!isOwner && !isAdmin) {
     return { ok: false, status: 403, error: 'You can only edit your own projects.' };
   }
@@ -153,7 +174,32 @@ function planProjectEdit({ body = {}, isOwner = false, isAdmin = false } = {}) {
   const changes = {};
   const changedFields = [];
 
+  // Treat commodity edits as one atomic choice. The new edit forms send
+  // a separate primary plus a comma-separated list of secondary codes.
+  // Old callers can still submit an ordered array or comma-separated list.
+  if (body.primaryCommodity !== undefined || body.secondaryCommodities !== undefined || body.commodities !== undefined) {
+    const explicit = body.primaryCommodity !== undefined;
+    const listed = clampList(body.commodities !== undefined ? body.commodities : currentCommodities);
+    const primary = explicit ? body.primaryCommodity : listed[0];
+    const secondary = body.secondaryCommodities !== undefined
+      ? (Array.isArray(body.secondaryCommodities) ? body.secondaryCommodities : clampList(body.secondaryCommodities))
+      : explicit ? listed : listed.slice(1);
+    if (!primary && !secondary.length && !listed.length) {
+      // Existing uncategorised records can still be edited without assigning
+      // a commodity; the new-project route always requires one.
+      changes.primaryCommodity = null;
+      changes.commodities = [];
+    } else {
+      const result = normalizeSubmissionCommodities({ primaryCommodity: primary, secondaryCommodities: secondary });
+      if (!result.ok) return { ok: false, status: 400, error: result.error };
+      changes.primaryCommodity = result.commodities[0];
+      changes.commodities = result.commodities;
+    }
+    changedFields.push('primaryCommodity', 'commodities');
+  }
+
   for (const field of allowed) {
+    if (field === 'commodities' || field === 'primaryCommodity') continue;
     if (body[field] === undefined) continue;
 
     if (field === 'dataRoomUrl') {
@@ -188,5 +234,6 @@ module.exports = {
   ADMIN_ONLY_FIELDS,
   parseDataRoomUrl,
   normalizeSubmissionCommodities,
+  resolveProjectCommodityFields,
   planProjectEdit,
 };
