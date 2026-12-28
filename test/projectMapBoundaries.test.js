@@ -135,15 +135,7 @@ test('map renders two same commodity claims, preserves styles on hover and toggl
   assert.equal(node('zoomHint').textContent,'Zoom in for claim boundaries');
 });
 
-test('synthetic preview can only be enabled on the development hostname', () => {
-  const demoSource = source.slice(source.indexOf('    const isBoundaryDemo ='), source.indexOf('    let projects = [];'));
-  const evaluate = (hostname, search) => vm.runInNewContext(
-    demoSource + '\n({ isBoundaryDemo, projects: boundaryDemoProjects() })',
-    { window: { location: { hostname, search } }, URLSearchParams }
-  );
-  const demo = evaluate('nspa-portal-dev.onrender.com', '?demo=adjacent-projects');
-  assert.equal(demo.isBoundaryDemo, true);
-  assert.ok(demo.projects.every(p => p.id.startsWith('DEMO-') && p.description.includes('Synthetic')));
-  assert.equal(evaluate('nspa-member-portal.onrender.com', '?demo=adjacent-projects').isBoundaryDemo, false);
-  assert.equal(evaluate('nspa-portal-dev.onrender.com', '').isBoundaryDemo, false);
+test('production map uses actual API projects and no development fixture override', () => {
+  assert.match(source, /projects = data\.projects \|\| \[\];/);
+  assert.doesNotMatch(source, /isBoundaryDemo|boundaryDemoProjects|adjacent-projects|DEMO-[ABC]/);
 });
