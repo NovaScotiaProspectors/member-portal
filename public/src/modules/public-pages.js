@@ -119,7 +119,8 @@ if (location.pathname === '/membership.html') {
             return;
           }
     
-          if (m.isMember) {
+          const offer = me.membershipOffer;
+          if (m.isMember && !offer?.canRenew) {
             const expiry = m.membershipExpiry
               ? new Date(m.membershipExpiry).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })
               : '';
@@ -139,17 +140,18 @@ if (location.pathname === '/membership.html') {
             return;
           }
     
-          // New members (no memberSince yet) who join on or after 1 July get the
-          // rest of this year free — their payment covers the following year.
-          // Renewals (lapsed members re-joining) stay on the current-year expiry.
-          const now = new Date();
-          const isNewMember = !m.memberSince;
-          const julyBonus = isNewMember && now.getMonth() >= 6;
-          const expiryYear = julyBonus ? now.getFullYear() + 1 : now.getFullYear();
+          // Use the server's Atlantic membership calendar for the displayed term.
+          const expiryYear = offer?.expiryYear;
+          const julyBonus = !!offer?.newMemberBonus;
+          if (!Number.isInteger(expiryYear)) {
+            body.innerHTML = '<p>Could not determine the membership year. Please reload and try again.</p>';
+            return;
+          }
           const sv = m.studentVerification || { status: 'none' };
           const studentVerified = sv.status === 'verified';
           body.innerHTML = `
-            <p class="section-label">Membership</p>
+            <p class="section-label">${m.isMember ? 'Renew Membership' : 'Membership'}</p>
+            ${m.isMember ? '<p class="membership-lead">Your current membership is active. Renew now for the next membership year.</p><div class="membership-links"><a class="secondary-btn" href="/dashboard.html">Member Dashboard</a><a class="secondary-btn" href="/index.html">Open Project Form</a><a class="secondary-btn" href="/network.html">Network</a></div>' : ''}
             <div class="membership-plan-grid">
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Student Member</p>
@@ -180,7 +182,7 @@ if (location.pathname === '/membership.html') {
               <li>Confirm claim locations on the map</li>
               <li>Live metal &amp; mineral prices</li>
               <li>Membership runs until 31 December ${expiryYear}</li>
-              ${julyBonus ? `<li><strong>New-member bonus:</strong> join on or after 1 July and the rest of ${now.getFullYear()} is included at no extra cost — your payment covers the ${expiryYear} membership year</li>` : ''}
+              ${julyBonus ? `<li><strong>New-member bonus:</strong> join on or after 1 July and the rest of ${expiryYear - 1} is included at no extra cost — your payment covers the ${expiryYear} membership year</li>` : ''}
             </ul>
             ${me.paymentsEnabled ? '<p class="form-hint">Payment opens in Zeffy. Your access is activated automatically after Zeffy verifies the payment. Use the same email as your portal account.</p>' : '<p class="form-hint">Zeffy automatic checkout is not configured yet. Add the checkout URLs, API key, campaign IDs, and webhook described in .env.example.</p>'}
             <p class="auth-footer"><a href="#" id="logoutLink">Log out</a></p>`;

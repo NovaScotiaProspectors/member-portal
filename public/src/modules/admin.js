@@ -63,6 +63,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
         ${u.membershipStatus === 'active'
           ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="lapse">Mark Lapsed</button>`
           : `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="activate">Activate</button>`}
+        ${u.membershipOffer?.canRenew ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="renew">Record Renewal</button>` : ''}
         <button type="button" class="text-danger-btn admin-mini-danger member-action-btn" data-id="${esc(u.memberId)}" data-action="deactivate">Deactivate</button>
       </div>`;
     }
@@ -239,6 +240,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
     async function updateMember(btn) {
       const action = btn.dataset.action;
       if (action === 'deactivate' && !confirm('Deactivate this account?')) return;
+      if (action === 'renew' && !confirm('Confirm payment received for the next membership year?')) return;
       btn.disabled = true;
       try {
         await api(`/api/admin/members/${encodeURIComponent(btn.dataset.id)}/status`, {
