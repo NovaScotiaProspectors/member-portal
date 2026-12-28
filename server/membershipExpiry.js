@@ -11,8 +11,9 @@ function membershipCalendar(now = new Date()) {
 
 function membershipExpiryDate({ newMember = false, renewal = false, previousExpiry, now = new Date() } = {}) {
   const { year, month } = membershipCalendar(now);
-  const expiryYear = year + ((newMember && month >= 7) || (renewal && month === 12) ? 1 : 0);
-  const target = new Date(Date.UTC(expiryYear, 11, 31, 23, 59, 59));
+  const expiryYear = year + ((newMember && month >= 7) || (renewal && (month === 12 || (year === 2026 && month === 11))) ? 1 : 0);
+  // Halifax is on Atlantic Standard Time (UTC−04:00) on December 31.
+  const target = new Date(Date.UTC(expiryYear + 1, 0, 1, 4) - 1);
   const previous = previousExpiry ? new Date(previousExpiry) : null;
   // A renewal must never reduce an already-paid membership's validity.
   return previous && Number.isFinite(previous.getTime()) && previous > target
@@ -20,15 +21,16 @@ function membershipExpiryDate({ newMember = false, renewal = false, previousExpi
 }
 
 function membershipOffer(user, { active = false, now = new Date() } = {}) {
-  const { month } = membershipCalendar(now);
+  const { year, month } = membershipCalendar(now);
+  const renewalWindow = month === 12 || (year === 2026 && month === 11);
   const newMember = !user?.memberSince;
   const expiry = membershipExpiryDate({ newMember, renewal: true, now });
-  const expiryYear = new Date(expiry).getUTCFullYear();
+  const expiryYear = membershipCalendar(new Date(expiry)).year;
   const previous = user?.membershipExpiry ? new Date(user.membershipExpiry) : null;
-  const canRenew = active && month === 12 && previous && Number.isFinite(previous.getTime())
-    && previous.getUTCFullYear() < expiryYear;
+  const canRenew = active && renewalWindow && previous && Number.isFinite(previous.getTime())
+    && membershipCalendar(previous).year < expiryYear;
   return { expiryYear, newMemberBonus: newMember && month >= 7,
-    earlyRenewal: !newMember && month === 12, canRenew: !!canRenew };
+    earlyRenewal: !newMember && renewalWindow, canRenew: !!canRenew };
 }
 
 module.exports = { membershipCalendar, membershipExpiryDate, membershipOffer };
