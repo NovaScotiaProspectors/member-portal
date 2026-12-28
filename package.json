@@ -11,13 +11,25 @@
   "dependencies": {
     "archiver": "^8.0.0",
     "better-sqlite3": "^13.0.1",
-    "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",
     "exceljs": "^4.4.0",
     "express": "^4.19.2",
-    "multer": "^2.2.0"
+    "multer": "^2.5.0",
+    "parse5": "^8.1.1"
   },
   "engines": {
     "node": ">=22 <23"
+  },
+  "overrides": {
+    "express": {
+      "qs": "^6.17.2"
+    },
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "archiver": {
+      "readdir-glob": "^4.0.1"
+    }
   }
 }
