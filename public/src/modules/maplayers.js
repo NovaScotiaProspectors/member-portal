@@ -370,9 +370,13 @@ function otherExplorationLicencesLayer() {
       const { lat, lng } = event.latlng;
       const query = new URLSearchParams({ lat: lat.toFixed(7), lng: lng.toFixed(7) });
       const controller = new AbortController();
-      const popup = L.popup({ maxWidth: 360, maxHeight: 360, className: 'map-popup-wrap' })
+      // The shared popup CSS uses width:auto, so give geology content its
+      // own responsive width instead of changing other map popups.
+      const popupWidth = Math.max(0, Math.min(440, map.getSize().x - 48));
+      const articleStart = `<article class="map-popup" style="width:${popupWidth}px;max-width:calc(100vw - 48px);box-sizing:border-box;overflow-wrap:anywhere;">`;
+      const popup = L.popup({ maxWidth: 440, maxHeight: 360, className: 'map-popup-wrap' })
         .setLatLng(event.latlng)
-        .setContent('<article class="map-popup"><p>Looking up geology…</p></article>');
+        .setContent(`${articleStart}<p>Looking up geology…</p></article>`);
       const pending = { controller, popup };
       active = pending;
       popup.openOn(map);
@@ -385,7 +389,7 @@ function otherExplorationLicencesLayer() {
         return data;
       }));
       if (active !== pending || controller.signal.aborted) return;
-      popup.setContent(`<article class="map-popup">
+      popup.setContent(`${articleStart}
         ${kinds.map((kind, index) => geologyResultHtml(kind, results[index])).join('')}
         <p style="font-size:11px;">Mapped geology is generalized; verify with the original source and field observations.</p>
       </article>`);
