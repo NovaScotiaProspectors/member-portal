@@ -273,39 +273,13 @@
     const restack = () => polygonLayer.bringToFront();
 
     /* ── Data ── */
-    // Review-only synthetic geometry; never reads/writes member records and
-    // cannot activate on the production hostname. Remove before final merge.
-    const isBoundaryDemo = window.location?.hostname === 'nspa-portal-dev.onrender.com' &&
-      new URLSearchParams(window.location.search).get('demo') === 'adjacent-projects';
-
-    function boundaryDemoProjects() {
-      const make = (id, title, commodity, west, south, east, north) => ({
-        id, title, primaryCommodity: commodity, primaryCommodityConfirmed: true,
-        commodities: id === 'DEMO-B' ? ['Ag', 'Au'] : id === 'DEMO-C' ? ['Au', 'Cu'] : [commodity], bbox: [west, south, east, north],
-        center: [(west + east) / 2, (south + north) / 2],
-        counties: [], county: '', operator: 'Illustrative only', owner: '',
-        status: 'Demo', projectStage: '', depositTypes: [], tenureNumbers: [],
-        description: 'Synthetic boundary for visual testing — not an actual mineral tenure or member project.',
-        tenures: [{ geojson: { type: 'FeatureCollection', features: [{
-          type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[
-            [west, south], [east, south], [east, north], [west, north], [west, south]
-          ]] }
-        }] } }],
-      });
-      return [
-        make('DEMO-A', 'Demo Gold – West', 'Au', -63.16, 45.00, -63.11, 45.037),
-        make('DEMO-B', 'Demo Gold – East', 'Au', -63.11, 45.00, -63.06, 45.037),
-        make('DEMO-C', 'Demo Copper', 'Cu', -63.11, 45.037, -63.06, 45.065),
-      ];
-    }
-
     let projects = [];
     try {
       const [data, filters] = await Promise.all([
         api('/api/projects/map'),
         api('/api/projects/filters'),
       ]);
-      projects = isBoundaryDemo ? boundaryDemoProjects() : (data.projects || []);
+      projects = data.projects || [];
       fillFilter(FILTERS.commodity, filters.commodities);
       fillFilter(FILTERS.county, filters.counties);
       fillFilter(FILTERS.status, filters.statuses);
@@ -337,7 +311,7 @@
     }
 
     const viewer = await getSession({ force: true });
-    const canSaveProjects = !isBoundaryDemo && !!(viewer.member && viewer.member.isMember);
+    const canSaveProjects = !!(viewer.member && viewer.member.isMember);
     const savedIds = new Set();
     if (canSaveProjects) {
       try {
@@ -474,8 +448,7 @@
             ${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}
           </dl>
           <div class="map-popup-actions">
-            ${isBoundaryDemo ? '<span>Illustrative geometry only</span>' :
-              `<a class="submit-btn map-popup-view" href="/project.html?id=${encodeURIComponent(p.id)}">View Project</a>`}
+            <a class="submit-btn map-popup-view" href="/project.html?id=${encodeURIComponent(p.id)}">View Project</a>
             ${p.dataRoomUrl
               ? `<a class="secondary-btn map-popup-dataroom" href="${esc(p.dataRoomUrl)}"
                      target="_blank" rel="noopener noreferrer external">Open Data Room<span class="sr-only"> (opens in a new tab)</span></a>`
@@ -548,8 +521,7 @@
       layersByProject.clear();
 
       visible = sortProjects(projects.filter(matches));
-      countEl.textContent = isBoundaryDemo ? `${visible.length} demo projects · NOT actual claims` :
-        `${visible.length} project${visible.length === 1 ? '' : 's'}`;
+      countEl.textContent = `${visible.length} project${visible.length === 1 ? '' : 's'}`;
 
       const badge = document.getElementById('activeFilterCount');
       const n = activeFilterCount();
@@ -741,7 +713,7 @@
     const initial = visible.map(boundsOf).filter(Boolean);
     if (initial.length) {
       const b = initial.reduce((acc, x) => acc.extend(x), L.latLngBounds(initial[0].getSouthWest(), initial[0].getNorthEast()));
-      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: isBoundaryDemo ? 13 : 11 });
+      if (b.isValid()) map.fitBounds(b, { padding: [60, 60], maxZoom: 11 });
     }
     applyZoomMode();
   })();
