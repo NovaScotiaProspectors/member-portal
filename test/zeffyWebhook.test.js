@@ -194,3 +194,11 @@ test('a student payment without a verified student account does not activate', a
     assert.equal(h.calls.activate.length, 0);
   } finally { h.close(); }
 });
+
+test('a new payment for a deactivated account stays pending staff review', async () => {
+  const h = harness({ user: { memberId: '00001', email: EMAIL, accountStatus: 'deactivated' } });
+  const res = await h.post({ type: 'payment.completed' });
+  assert.equal(res.status, 409);
+  assert.equal(h.calls.activate.length, 0);
+  assert.equal(h.settings.size, 0);
+});
