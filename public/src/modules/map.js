@@ -109,8 +109,8 @@
       if (occurrenceSpec) {
         occurrenceSpec.unavailable = !meta.available;
         occurrenceSpec.hint = meta.available
-          ? `${meta.count || 0} MEB occurrence${Number(meta.count) === 1 ? '' : 's'}`
-          : (meta.hint || 'Import the MEB occurrence dataset — see README');
+          ? `${Number(meta.count || 0).toLocaleString()} mapped records · ${Number(meta.occurrenceCount || 0).toLocaleString()} occurrence IDs${meta.fallback ? ` · official snapshot v${meta.version}` : meta.stale ? ' · cached live data' : ''}`
+          : (meta.hint || 'Provincial mineral occurrences temporarily unavailable');
       }
     } catch {
       const occurrenceSpec = overlays.find(o => o.id === 'occurrences');

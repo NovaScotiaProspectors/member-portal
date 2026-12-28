@@ -127,6 +127,7 @@ function mineralCommodityColor(commodity) {
 }
   function mineralOccurrenceLayer() {
     const layer = L.geoJSON(null, {
+      attribution: 'Contains information licensed under the <a href="https://novascotia.ca/opendata/licence.asp">Open Government Licence – Nova Scotia</a>',
       pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
         bubblingMouseEvents: false,
         radius: 5,
@@ -188,7 +189,7 @@ function mineralCommodityColor(commodity) {
     });
     fetch('/api/mineral-occurrences')
       .then(r => {
-        if (!r.ok) throw new Error('Mineral occurrences are not imported.');
+        if (!r.ok) throw new Error('Provincial mineral occurrences are temporarily unavailable.');
         return r.json();
       })
       .then(geojson => layer.addData(geojson))
