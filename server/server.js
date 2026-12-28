@@ -168,6 +168,7 @@ if (IS_PRODUCTION) app.set('trust proxy', 1);
 app.use(cookieParser(SESSION_SECRET));
 
 app.use('/api/webhooks/wix-events', express.text({ type: ['text/plain', 'application/jwt', 'application/octet-stream', 'application/json'], limit: '256kb' }));
+app.use('/api/webhooks/zeffy', express.json({ limit: '256kb', verify(req, res, buf) { req.rawBody = Buffer.from(buf); } }));
 app.use(express.json({ limit: '50mb' })); // raised limit for multiple GeoJSON payloads
 app.use(attachUser);
 
@@ -1719,6 +1720,7 @@ registerAuthRoutes(app, {
 
 registerIntegrationRoutes(app, {
   membershipRegistry,
+  zeffyWebhookSecret: process.env.ZEFFY_WEBHOOK_SECRET || '',
   wixEvents: createWixEventsService({
     publicKey: process.env.WIX_EVENTS_PUBLIC_KEY,
     instanceId: process.env.WIX_EVENTS_INSTANCE_ID,
