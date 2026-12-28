@@ -44,18 +44,20 @@ test('route rejects invalid layer names and coordinates without upstream calls',
   assert.equal(calls, 0);
 });
 
-function harness(kinds, fetchImpl) {
+function harness(kinds, fetchImpl, mapWidth = 1000) {
   const handlers = new Map();
   const layers = new Map(['bedrock', 'surficial'].map(k => [k, { id: k }]));
   const enabled = new Set(kinds.map(k => layers.get(k)));
   const map = {
     current: null,
+    getSize() { return { x: mapWidth }; },
     on(events, fn) { for (const e of events.split(' ')) handlers.set(e, fn); },
     hasLayer(layer) { return enabled.has(layer); },
     closePopup(popup) { if (this.current === popup) { this.current = null; handlers.get('popupclose')({ popup }); } },
   };
-  const L = { GridLayer: { extend() { return function () {}; } }, popup() {
+  const L = { GridLayer: { extend() { return function () {}; } }, popup(options) {
     return {
+      options,
       setLatLng() { return this; },
       setContent(content) { this.content = content; return this; },
       openOn(map) { if (map.current) map.closePopup(map.current); map.current = this; return this; },
@@ -126,4 +128,14 @@ test('a newer map click wins over an earlier slow response', async () => {
   await a;
   assert.match(h.map.current.content, /New location/);
   assert.doesNotMatch(h.map.current.content, /Old location/);
+});
+
+test('geology popup is wide on desktop and fits a narrow map', async () => {
+  for (const [mapWidth, expectedWidth] of [[1000, 440], [340, 292]]) {
+    const h = harness(['bedrock'], async () => response([{ UNIT_NAME: 'Example' }]), mapWidth);
+    await h.click();
+    assert.match(h.map.current.content, new RegExp('width:' + expectedWidth + 'px'));
+    assert.equal(h.map.current.options.maxWidth, 440);
+    assert.match(h.map.current.content, /max-width:calc\(100vw - 48px\)/);
+  }
 });
