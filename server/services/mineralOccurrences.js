@@ -1,7 +1,8 @@
 const fs = require('fs/promises');
 
-const MINERAL_OCCURRENCES_URL =
-  'https://dawson.novascotia.ca/arcgis/rest/services/Hosted/mineral_occurrence_database_d002ns_UT83/FeatureServer/1/query';
+const MINERAL_OCCURRENCES_LAYER =
+  'https://fisher.novascotia.ca/server/rest/services/Hosted/DBO_MODB_PROD/FeatureServer/0';
+const MINERAL_OCCURRENCES_URL = MINERAL_OCCURRENCES_LAYER + '/query';
 const LIVE_TTL_MS = 60 * 60 * 1000;
 const FALLBACK_TTL_MS = 5 * 60 * 1000;
 
@@ -47,38 +48,60 @@ function createMineralOccurrenceService({
     const pageSize = 2000;
     const seen = new Set();
 
-    for (let offset = 0; ; offset += pageSize) {
+    async function query(params) {
+      const response = await fetchImpl(`${MINERAL_OCCURRENCES_URL}?${new URLSearchParams(params)}`, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error(`Provincial occurrence service returned ${response.status}.`);
+      const data = await response.json();
+      if (data?.error) throw new Error(`Provincial occurrence query failed: ${data.error.message || data.error.code || 'unknown error'}`);
+      return data;
+    }
+
+    const countResult = await query({ where: '1=1', returnCountOnly: 'true', f: 'json' });
+    const expectedCount = countResult?.count;
+    if (!Number.isInteger(expectedCount) || expectedCount < 1 || expectedCount > 200000) {
+      throw new Error('Provincial occurrence service returned an invalid record count.');
+    }
+
+    for (let offset = 0; offset < expectedCount;) {
       const params = new URLSearchParams({
         where: '1=1',
-        outFields: 'geo_id,occ_num,name,occ_type,status,comm_prim,comm_list,county,lat_wm84dd,lon_wm84dd',
+        outFields: 'objectid,geo_num,occ_num,name,occ_type,status,comm_prim,comm_list,county,lat_wm84dd,lon_wm84dd',
         returnGeometry: 'true',
         outSR: '4326',
         f: 'geojson',
         resultOffset: String(offset),
         resultRecordCount: String(pageSize),
-        orderByFields: 'geo_id',
+        orderByFields: 'objectid ASC',
       });
-      const response = await fetchImpl(`${MINERAL_OCCURRENCES_URL}?${params}`, {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error(`Provincial occurrence service returned ${response.status}.`);
-      const page = validateCollection(await response.json());
+      const page = validateCollection(await query(params));
+      if (!page.features.length || page.features.length > pageSize) {
+        throw new Error('Provincial occurrence service returned an incomplete or oversized page.');
+      }
 
       for (const feature of page.features) {
-        const id = feature.properties?.geo_id;
+        const id = feature.properties?.objectid ?? feature.id;
         if (id == null || seen.has(String(id))) {
           throw new Error('Provincial occurrence pagination returned missing or duplicate IDs.');
+        }
+        const coordinates = feature.geometry?.coordinates;
+        if (feature.geometry?.type !== 'Point' || !Array.isArray(coordinates) ||
+            !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1]) ||
+            coordinates[0] < -180 || coordinates[0] > 180 || coordinates[1] < -90 || coordinates[1] > 90) {
+          throw new Error('Provincial occurrence service returned invalid point geometry.');
         }
         seen.add(String(id));
         allFeatures.push(feature);
       }
-      if (page.features.length < pageSize) break;
-      if (offset >= 200000) throw new Error('Provincial occurrence pagination limit exceeded.');
+      offset += page.features.length;
     }
-    if (!allFeatures.length) throw new Error('Provincial occurrence service returned no records.');
+    if (allFeatures.length !== expectedCount) {
+      throw new Error('Provincial occurrence record count changed during pagination.');
+    }
     return {
       data: normalizeCollection({ type: 'FeatureCollection', features: allFeatures }),
-      metadata: { fallback: false, source: 'Province of Nova Scotia — live service', updatedAt: new Date(now()).toISOString() },
+      metadata: { fallback: false, source: 'Province of Nova Scotia — live service', sourceUrl: MINERAL_OCCURRENCES_LAYER, updatedAt: new Date(now()).toISOString() },
     };
   }
 
