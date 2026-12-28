@@ -106,3 +106,33 @@ independently from Zeffy before recording. Do not repoint a live endpoint
 at development or connect the live Zeffy key to the preview. Keep automatic
 reconciliation off pending direct provider verification, refund handling,
 and the admin linking/offline payment workflow.
+
+
+### Staff registry and manual payment administration
+
+Apply `server/db/membership-registry-admin.sql` after the original registry
+migration, **only on the isolated development project** for testing. Run
+`server/db/membership-registry-admin-smoke-test.sql` there; the test uses
+fictional accounts and rolls back its rows. The admin panel is accessible
+when MEMBERSHIP_REGISTRY_ENABLED=on; automatic Zeffy approval can stay off.
+
+Staff can add registry people without assigning a portal ID, review candidate
+matches, explicitly link an eligible portal account, record confirmed
+e-transfer/cash/cheque receipts, allocate a receipt to all of its intended
+beneficiaries, or close it without granting access. The receipt reference is
+unique per method. The exact annual fee and number of beneficiaries must
+match the receipt (single category per receipt). Staff must independently
+verify identity, payment and refund/dispute status; do not automatically grant
+ambiguous or unsupported payments. Existing annual terms cannot be duplicated.
+A linked student requires verified student status. A prepaid registry record
+can be linked to a matching verified portal identity later; a valid term
+then becomes active. Linking is not a merge or account restoration.
+
+When the registry is enabled, the older dashboard Activate and Record Renewal
+actions are replaced by the ledger workflow. Lapse, restore and deactivate
+remain available. This preserves the existing portal account ID and projects.
+The staff allocation and closure are audited with staff ID, time and review
+note. Automatic refund reversal, mixed-category purchases, corrections to
+already allocated payments, and historical import remain separate work;
+do not enable production automatic reconciliation yet. Do not enter real
+member data in a development preview.
