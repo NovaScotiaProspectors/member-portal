@@ -11,6 +11,7 @@ const hashParts = value => {
 function registerMembershipRoutes(app, ctx) {
   const {
     requireAuth,
+    reconcileRegistryAccount,
     portal,
     mailer,
     mailFrom,
@@ -137,6 +138,7 @@ function registerMembershipRoutes(app, ctx) {
 
       const verified = await portal.confirmStudentVerification(req.user.memberId, record.codeHash, record.requestedAt);
       if (!verified) return res.status(409).json({ error: 'Verification changed. Please try again.' });
+      if (reconcileRegistryAccount) await reconcileRegistryAccount(req.user);
       res.json({ ok: true, verification: publicStudentVerification(verified) });
     } catch (error) {
       console.error('student verification confirm:', error.status || error.code || 'failed');

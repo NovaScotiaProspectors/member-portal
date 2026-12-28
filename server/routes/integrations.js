@@ -15,7 +15,7 @@ const EVENT_KEY_PREFIX = 'zeffy_payment:';
 function registerIntegrationRoutes(app, ctx) {
   const {
     zeffy, findUserByEmail, activateMembership, invalidateSessionUser,
-    studentVerificationOk, portal, wixEvents, appBaseUrl,
+    studentVerificationOk, portal, wixEvents, appBaseUrl, membershipRegistry,
   } = ctx;
 
   const eventKey = paymentId => `${EVENT_KEY_PREFIX}${paymentId}`;
@@ -67,6 +67,13 @@ function registerIntegrationRoutes(app, ctx) {
       if (!result.ok) {
         if (result.ignored) return res.json({ ok: true, ignored: result.reason });
         return res.status(result.status || 400).json({ error: result.reason });
+      }
+
+      if (membershipRegistry) {
+        const receipt = await membershipRegistry.capture(result);
+        // Receipt is durable even when the member has not registered yet.
+        // Avoid disclosing purchaser info in the public webhook response.
+        return res.json({ ok: true, recorded: true, activated: receipt.state === 'applied' });
       }
 
       // Already acted on. Answer 200 so the sender stops retrying, and change

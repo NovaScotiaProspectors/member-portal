@@ -68,7 +68,7 @@ function registerAuthRoutes(app, ctx) {
     setSession, clearSession, isActiveMember, publicMember, isAdmin, requireAuth,
     ZEFFY_STUDENT_URL, ZEFFY_REGULAR_URL,
     WIX_SITE_URL, WIX_MEMBER_LOGIN_URL, APP_BASE_URL, wixAuth, secureCookies,
-    findUserByWixMemberId, zeffy,
+    findUserByWixMemberId, zeffy, reconcileRegistryAccount,
   } = ctx;
 
   // Authentication is owned by Wix. Keeping these old endpoints closed prevents
@@ -231,6 +231,10 @@ function registerAuthRoutes(app, ctx) {
         }
       }
 
+      if (reconcileRegistryAccount && !missingProfileFields(user).length) {
+        await reconcileRegistryAccount(user);
+        user = await findUserByEmail(user.email);
+      }
       setSession(res, user.email);
       if (missingProfileFields(user).length) return res.redirect(completeProfileUrl(next));
       return res.redirect(isActiveMember(user) ? (next || '/dashboard.html') : '/membership.html');
@@ -273,7 +277,11 @@ function registerAuthRoutes(app, ctx) {
 
       await updateMembership(req.user.email, { firstName, lastName, phone });
       invalidateSessionUser(req.user.email);
-      const user = await findUserByEmail(req.user.email);
+      let user = await findUserByEmail(req.user.email);
+      if (reconcileRegistryAccount) {
+        await reconcileRegistryAccount(user);
+        user = await findUserByEmail(req.user.email);
+      }
       const next = safeNextPath(body.next);
       res.json({
         ok: true,
