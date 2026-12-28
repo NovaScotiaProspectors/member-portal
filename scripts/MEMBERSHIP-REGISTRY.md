@@ -85,3 +85,24 @@ items and real response validation are complete.
 
 The new registry tables are included in Supabase backups only when the
 registry feature is enabled. Keep all exports and registry records private.
+
+### Zeffy compatibility and signed deliveries
+
+Read-only connected Zeffy payment details were inspected without storing
+real records. The observed detail representation uses a scalar contact ID,
+a buyer object, and ticket items with per-ticket Full Name and Email answers,
+plus explicit refund status and refund list. The parser requires a single
+matching ticket, expected price, currency and explicit non-refunded,
+non-disputed status. Unknown formats are review-only. The connector detail
+representation is not proof that a direct REST response is identical:
+verify the server's direct API response before enabling automatic approval.
+All committed fixtures are fictional. No real IDs or member details are
+included in test fixtures.
+
+Set ZEFFY_WEBHOOK_SECRET securely on the server before enabling registry
+webhook intake. The development route rejects missing or invalid signatures
+and signatures outside a five-minute window; the payment is still retrieved
+independently from Zeffy before recording. Do not repoint a live endpoint
+at development or connect the live Zeffy key to the preview. Keep automatic
+reconciliation off pending direct provider verification, refund handling,
+and the admin linking/offline payment workflow.
