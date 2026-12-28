@@ -2,34 +2,46 @@
 // Unknown fields are deliberately review-only, rather than inferred from payment totals.
 const { membershipCalendar, membershipExpiryDate } = require('../membershipExpiry');
 const normalize = value => String(value ?? '').trim().toLowerCase();
+const normalizeName = value => normalize(value).replace(/\s+/g, ' ');
 const validCents = value => Number.isSafeInteger(value) && value >= 0;
 const fee = { regular: 3500, student: 1500 };
 
 function preparePayment(result, { auto = false, now = new Date() } = {}) {
   const p = result.payment || {};
-  const contact = p.contact || p.buyer || p.customer || {};
-  const items = p.line_items ?? p.lineItems;
-  const paid = p.payment_date ?? p.paymentDate ?? p.created_at ?? p.createdAt ?? p.created;
-  const date = typeof paid === 'number' ? new Date(paid * 1000) : new Date(paid ?? NaN);
+  const contact = [p.buyer, p.contact, p.customer].find(v => v && typeof v === 'object') || {};
+  const items = p.items;
+  const paid = p.created;
+  const date = typeof paid === 'number' && Number.isSafeInteger(paid) ? new Date(paid * 1000) : new Date(NaN);
   const validDate = Number.isFinite(date.getTime()) && date <= now;
-  const quantity = Array.isArray(items) && items.length &&
-    items.every(i => Number.isSafeInteger(i.quantity) && i.quantity > 0)
-    ? items.reduce((sum, i) => sum + i.quantity, 0) : null;
   const amount = validCents(p.amount) ? p.amount : null;
-  const first = normalize(contact.first_name ?? contact.firstName);
-  const last = normalize(contact.last_name ?? contact.lastName);
-  // Auto-approval requires a confirmed single membership at its normal price,
-  // an explicit non-refunded status and purchaser name. Gifts, tips, donations,
-  // other line items and unrecognized provider schemas go to staff review.
-  const attendees = Array.isArray(items) && items.length === 1 ? items[0].attendees : null;
-  const attendee = Array.isArray(attendees) && attendees.length === 1 ? attendees[0] : null;
-  const sameBeneficiary = attendee && normalize(attendee.email) === normalize(result.email) &&
-    normalize(attendee.first_name ?? attendee.firstName) === first &&
-    normalize(attendee.last_name ?? attendee.lastName) === last;
-  const candidate = String(p.id || '') === String(result.id) && sameBeneficiary && validDate && normalize(p.currency) === 'cad' &&
-    normalize(p.type) === 'online' && p.refund === null &&
-    !p.dispute && quantity === 1 && items.length === 1 && amount === fee[result.plan] &&
-    (items[0].amount === amount || items[0].unit_amount === amount) && first && last;
+  const first = normalize(contact.first_name);
+  const last = normalize(contact.last_name);
+
+  // The connected Zeffy detail response represents each ticket as an item
+  // and its recipient as per-ticket question answers. Do not guess identities
+  // or quantities from totals. Unknown/legacy shapes stay review-only.
+  const ticketItems = Array.isArray(items) ? items.filter(i => i && i.type === 'ticket') : [];
+  const quantity = ticketItems.length && ticketItems.every(i =>
+    i.quantity == null || i.quantity === 1) ? ticketItems.length : null;
+  const ticket = ticketItems.length === 1 ? ticketItems[0] : null;
+  const questions = Array.isArray(ticket?.questions) ? ticket.questions : [];
+  function answer(label, type) {
+    const rows = questions.filter(q => q && normalize(q.question) === label && q.type === type);
+    return rows.length === 1 && typeof rows[0].answer === 'string' ? rows[0].answer : '';
+  }
+  const name = answer('full name', 'name');
+  const email = answer('email', 'email');
+  const sameBeneficiary = !!(first && last && email && normalize(email) === normalize(result.email) &&
+    normalize(contact.email) === normalize(result.email) &&
+    normalizeName(name) === normalizeName(first + ' ' + last));
+
+  const candidate = String(p.id || '') === String(result.id) && p.status === 'succeeded' &&
+    sameBeneficiary && validDate && normalize(p.currency) === 'cad' && p.type === 'online' &&
+    p.campaign_type === 'ticketing' && p.campaign_category === 'membership' &&
+    p.refund_status === 'none' && Array.isArray(p.refunds) && p.refunds.length === 0 &&
+    p.dispute === null && p.discount === null && p.recurring === null &&
+    Array.isArray(items) && items.length === 1 && quantity === 1 &&
+    amount === fee[result.plan] && ticket?.amount === amount && ticket?.currency === 'cad';
   return {
     p_reference: result.id, p_email: normalize(result.email), p_plan: result.plan,
     p_customer: String(result.customerId || ''), p_first: first, p_last: last,
