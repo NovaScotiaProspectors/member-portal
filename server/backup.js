@@ -147,8 +147,22 @@ async function createSupabaseBackup({ dataDir, supabase, kind = 'core' }) {
   const target = path.join(backupsDir, name);
   const entries = [];
 
-  for (const table of SUPABASE_TABLES) {
-    const rows = await supabase.select(table, 'select=*');
+  const tables = [...SUPABASE_TABLES,
+    ...(process.env.MEMBERSHIP_REGISTRY_ENABLED === 'on'
+      ? ['membership_registry', 'membership_payments', 'membership_terms'] : [])];
+  for (const table of tables) {
+    // PostgREST may limit individual responses. Paginate the new registry tables.
+    const rows = [];
+    if (!['membership_registry','membership_payments','membership_terms'].includes(table)) {
+      rows.push(...await supabase.select(table, 'select=*'));
+    } else for (let offset = 0; ; offset += 500) {
+      const page = await supabase.select(table, 'select=*&order=' +
+        (table === 'membership_terms' ? 'registry_id,membership_year' :
+         table === 'membership_registry' ? 'registry_id' :
+         'payment_id') + '&limit=500&offset=' + offset);
+      rows.push(...page);
+      if (page.length < 500) break;
+    }
     entries.push({ name: `supabase/${table}.json`, contents: JSON.stringify(rows, null, 2) });
   }
 

@@ -60,6 +60,15 @@ async function select(table, query = '') {
   });
 }
 
+async function rpc(name, args) {
+  if (!/^[a-z_]+$/.test(name)) throw new Error('Invalid RPC name');
+  return request(restUrl('rpc/' + name), {
+    method: 'POST',
+    headers: headers({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(args),
+  });
+}
+
 async function insert(table, rows, { upsert = false, onConflict = '' } = {}) {
   const query = upsert && onConflict ? `on_conflict=${encodeURIComponent(onConflict)}` : '';
   const prefer = upsert
@@ -141,6 +150,7 @@ module.exports = {
   dataDriver,
   eq,
   select,
+  rpc,
   insert,
   update,
   remove,

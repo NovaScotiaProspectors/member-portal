@@ -27,6 +27,7 @@ const { registerMembershipRoutes } = require('./routes/membership');
 const { registerAdminRoutes } = require('./routes/admin');
 const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
+const { createMembershipRegistry } = require('./services/membershipRegistry');
 const { createWixEventsService } = require('./services/wixEvents');
 const { createWixAuth } = require('./services/wixAuth');
 const { clampInt } = require('./utils/numbers');
@@ -1671,7 +1672,26 @@ function appendUser(user) {
   return run;
 }
 
+// Explicit opt-in, only in a migrated Supabase environment. Leave both
+// flags off until the isolated development database has passed review.
+const membershipRegistry = USE_SUPABASE && process.env.MEMBERSHIP_REGISTRY_ENABLED === 'on'
+  ? createMembershipRegistry({
+      db: supabase, zeffy, findUserByEmail, studentVerificationOk,
+      auto: process.env.MEMBERSHIP_REGISTRY_AUTO_RECONCILE === 'on',
+      invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
+    })
+  : null;
+
+async function reconcileRegistryAccount(user) {
+  if (!membershipRegistry) return;
+  // A provider outage must not block login, but pending receipts remain durable
+  // for another sign-in or staff review.
+  try { await membershipRegistry.reconcileAccount(user); }
+  catch { console.warn('Membership registry reconciliation needs retry.'); }
+}
+
 registerAuthRoutes(app, {
+  reconcileRegistryAccount,
   findUserByEmail,
   findUserByWixMemberId,
   updateMembership,
@@ -1698,6 +1718,7 @@ registerAuthRoutes(app, {
 });
 
 registerIntegrationRoutes(app, {
+  membershipRegistry,
   wixEvents: createWixEventsService({
     publicKey: process.env.WIX_EVENTS_PUBLIC_KEY,
     instanceId: process.env.WIX_EVENTS_INSTANCE_ID,
@@ -3324,6 +3345,24 @@ function requireAdminApi(req, res, next) {
   next();
 }
 
+// Staff-only registry and review list; never expose the service role key or
+// use the public member endpoints for this information.
+app.get('/api/admin/membership-registry', requireAdminApi, async (req, res) => {
+  if (!membershipRegistry) return res.status(503).json({ error: 'Membership registry not enabled.' });
+  try {
+    const offset = Math.max(0, Math.min(100000, Number.parseInt(req.query.offset, 10) || 0));
+    const review = req.query.review === 'true';
+    const rows = req.query.candidates === 'true'
+      ? await supabase.rpc('membership_registry_candidates', { p_offset: offset })
+      : await supabase.select(review ? 'membership_payments' : 'membership_registry',
+      (review ? 'state=neq.applied&order=payment_id.desc' : 'order=registry_id.asc') + '&limit=100&offset=' + offset);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ rows, nextOffset: rows.length === 100 ? offset + 100 : null });
+  } catch {
+    res.status(503).json({ error: 'Membership registry unavailable.' });
+  }
+});
+
 function requireAdminPage(req, res, next) {
   if (!req.user) {
     if (wixAuth.configured) return res.redirect(`/api/auth/wix${nextQuery(req.originalUrl)}`);
@@ -3512,6 +3551,7 @@ async function studentVerificationOk(memberId) {
 }
 
 registerMembershipRoutes(app, {
+  reconcileRegistryAccount,
   requireAuth,
   portal,
   mailer,
