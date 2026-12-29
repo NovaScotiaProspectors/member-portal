@@ -51,9 +51,16 @@ begin
     perform public.admin_membership_allocate(other,array[d],yr,'Fixture verification',actor);
     raise exception 'Unverified student not blocked';
   exception when raise_exception then if sqlerrm='Unverified student not blocked' then raise; end if; end;
+  r:=public.admin_membership_record('zeffy','AAAAAAAA-1111-2222-3333-BBBBBBBBBBBB',paid,3500,1,'regular','Fixture','fixture@example.invalid',actor);
+  other:=(r->>'paymentId')::bigint;
+  if r->>'state' is distinct from 'recorded' or not exists(select 1 from public.membership_payments where payment_id=other and state='review' and recorded_by=actor and review_reason='staff_verified_zeffy') then raise exception 'Zeffy staff receipt failed'; end if;
+  r:=public.admin_membership_record('zeffy','aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb',paid,3500,1,'regular','Fixture','fixture@example.invalid',actor);
+  if r->>'state' is distinct from 'duplicate' then raise exception 'Zeffy duplicate not blocked'; end if;
+  r:=public.capture_membership_payment('aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb','fixture@example.invalid','regular','fixture','fixture','fixture',now(),3500,'cad',1,true,'pending_account');
+  if r->>'state' is distinct from 'review' then raise exception 'Zeffy provider retry bypassed review'; end if;
   if has_function_privilege('anon','public.admin_membership_allocate(bigint,bigint[],integer,text,text)','EXECUTE')
     or has_function_privilege('authenticated','public.admin_registry_link(bigint,text,text)','EXECUTE')
     or not has_function_privilege('service_role','public.admin_membership_record(text,text,date,bigint,integer,text,text,text,text)','EXECUTE') then raise exception 'Invalid RPC grants'; end if;
 end $$;
 rollback;
-select 'admin registry, three manual methods, family allocation, duplicate checks, closure, prepaid account link, student gate and grants passed; fixtures rolled back' as result;
+select 'admin registry, four manual methods, family allocation, duplicate checks, closure, prepaid account link, student gate and grants passed; fixtures rolled back' as result;

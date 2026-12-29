@@ -56,11 +56,13 @@ returns jsonb language plpgsql security invoker set search_path=public,pg_temp a
 declare pid bigint; existing public.membership_payments%rowtype;
 begin
   if not exists(select 1 from public.members where member_id=p_actor and account_status='active') then raise exception 'Invalid staff account'; end if;
-  if p_method is null or p_method not in ('etransfer','cash','cheque') or coalesce(btrim(p_reference),'')='' or p_paid is null or p_paid>(now() at time zone 'America/Halifax')::date
+  if p_method is null or p_method not in ('etransfer','cash','cheque','zeffy') or coalesce(btrim(p_reference),'')='' or p_paid is null or p_paid>(now() at time zone 'America/Halifax')::date
+    or (p_method='zeffy' and (p_reference !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' or coalesce(btrim(p_email),'')=''))
     or p_quantity is null or p_quantity not between 1 and 20 or p_category is null or p_category not in ('regular','student')
     or p_amount is distinct from p_quantity::bigint*(case when p_category='regular' then 3500 else 1500 end) then raise exception 'Invalid payment details'; end if;
+  if p_method='zeffy' then p_reference:=lower(p_reference); end if;
   insert into public.membership_payments(payment_method,external_reference,paid_at,currency,amount_cents,quantity,category,payer_first_name,payer_email,state,review_reason,recorded_by)
-    values(p_method,btrim(p_reference),p_paid::timestamp at time zone 'America/Halifax','cad',p_amount,p_quantity,p_category,nullif(btrim(p_payer),''),nullif(lower(btrim(p_email)),''),'review','manual_payment',p_actor)
+    values(p_method,btrim(p_reference),p_paid::timestamp at time zone 'America/Halifax','cad',p_amount,p_quantity,p_category,nullif(btrim(p_payer),''),nullif(lower(btrim(p_email)),''),'review',case when p_method='zeffy' then 'staff_verified_zeffy' else 'manual_payment' end,p_actor)
     on conflict(payment_method,external_reference) do nothing returning payment_id into pid;
   if pid is null then
     select * into existing from public.membership_payments where payment_method=p_method and external_reference=btrim(p_reference);
