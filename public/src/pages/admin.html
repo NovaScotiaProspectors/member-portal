@@ -161,7 +161,7 @@
             <h2>Manual payments</h2>
             <p class="form-hint">Record money already received. This does not charge a member or activate membership until the payment is allocated.</p>
             <form class="admin-create-project admin-create-grid" id="registryRecord">
-              <div class="field"><label for="registryRecord-method">Payment method</label><select id="registryRecord-method" name="method"><option value="etransfer">E-transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option></select></div>
+              <div class="field"><label for="registryRecord-method">Payment method</label><select id="registryRecord-method" name="method"><option value="etransfer">E-transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option><option value="zeffy">Zeffy (staff verified)</option></select></div>
               <div class="field"><label for="registryRecord-reference">Receipt / reference</label><input type="text" id="registryRecord-reference" name="reference" required maxlength="150" placeholder="Unique receipt or transfer reference"></div>
               <div class="field"><label for="registryRecord-paidDate">Payment date</label><input id="registryRecord-paidDate" name="paidDate" type="date" required></div>
               <div class="field"><label for="registryRecord-category">Membership type</label><select id="registryRecord-category" name="category"><option value="regular">Regular ($35)</option><option value="student">Student ($15)</option></select></div>
@@ -169,7 +169,8 @@
               <div class="field"><label for="registryAmount">Expected amount (CAD)</label><output id="registryAmount">$35.00</output></div>
               <div class="field"><label for="registryRecord-payer">Payer name</label><input type="text" id="registryRecord-payer" name="payer" maxlength="200"></div>
               <div class="field"><label for="registryRecord-email">Payer email</label><input id="registryRecord-email" name="email" type="email" maxlength="200"></div>
-              <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirm the full amount above was received.</span></label>
+              <label class="field full" id="registryZeffyVerification" hidden><span><input type="checkbox" name="zeffyVerified"> I checked the original Zeffy payment ID, successful status, membership ticket amounts (excluding donations), recipients and absence of refunds or disputes.</span></label>
+              <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirm the membership dues above were received.</span></label>
               <div class="field"><button class="submit-btn" type="submit">Record payment</button></div>
             </form>
 
