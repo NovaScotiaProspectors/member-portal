@@ -1692,7 +1692,15 @@ async function reconcileRegistryAccount(user) {
   catch { console.warn('Membership registry reconciliation needs retry.'); }
 }
 
+async function registryCheckoutHold(user) {
+  if (!membershipRegistry) return false;
+  // Fail closed if the registry is unavailable: do not risk duplicate dues.
+  try { return await membershipRegistry.checkoutHold(user); }
+  catch { return true; }
+}
+
 registerAuthRoutes(app, {
+  registryCheckoutHold,
   reconcileRegistryAccount,
   findUserByEmail,
   findUserByWixMemberId,
@@ -3542,6 +3550,7 @@ async function studentVerificationOk(memberId) {
 }
 
 registerMembershipRoutes(app, {
+  registryCheckoutHold,
   reconcileRegistryAccount,
   requireAuth,
   portal,
