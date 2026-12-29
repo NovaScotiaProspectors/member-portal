@@ -12,6 +12,7 @@ function registerMembershipRoutes(app, ctx) {
   const {
     requireAuth,
     reconcileRegistryAccount,
+    registryCheckoutHold,
     portal,
     mailer,
     mailFrom,
@@ -153,6 +154,9 @@ function registerMembershipRoutes(app, ctx) {
       const active = req.user.membershipStatus === 'active' && (!expiry || !Number.isFinite(expiry.getTime()) || expiry > new Date());
       if (active && !membershipOffer(req.user, { active }).canRenew) {
         return res.status(409).json({ error: 'Your membership is already active for the available membership year.' });
+      }
+      if (registryCheckoutHold && await registryCheckoutHold(req.user)) {
+        return res.status(409).json({ error: 'Your membership or payment needs review. Please do not pay again; contact NSPA if your access is not yet active.' });
       }
       const plans = {
         student: { url: zeffyStudentUrl, label: 'Student Member', price: 'CA$15' },

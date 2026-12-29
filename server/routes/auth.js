@@ -68,7 +68,7 @@ function registerAuthRoutes(app, ctx) {
     setSession, clearSession, isActiveMember, publicMember, isAdmin, requireAuth,
     ZEFFY_STUDENT_URL, ZEFFY_REGULAR_URL,
     WIX_SITE_URL, WIX_MEMBER_LOGIN_URL, APP_BASE_URL, wixAuth, secureCookies,
-    findUserByWixMemberId, zeffy, reconcileRegistryAccount,
+    findUserByWixMemberId, zeffy, reconcileRegistryAccount, registryCheckoutHold,
   } = ctx;
 
   // Authentication is owned by Wix. Keeping these old endpoints closed prevents
@@ -101,6 +101,7 @@ function registerAuthRoutes(app, ctx) {
       paymentsEnabled: !!(ZEFFY_STUDENT_URL && ZEFFY_REGULAR_URL && zeffy.configured),
       automaticPaymentActivation: zeffy.configured,
       membershipOffer: req.user ? membershipOffer(req.user, { active: isActiveMember(req.user) }) : null,
+      membershipCheckoutHold: !!(req.user && registryCheckoutHold && await registryCheckoutHold(req.user)),
     });
   });
   
