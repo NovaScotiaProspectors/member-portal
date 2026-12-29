@@ -108,7 +108,21 @@ function createMembershipRegistry({ db, zeffy, findUserByEmail, studentVerificat
     }
     return match;
   }
-  return { capture, reconcileAccount };
+  // A verified portal profile must be classified before checkout. An unlinked
+  // historical match or an unresolved receipt should never prompt a second
+  // payment. Only return a boolean; never expose another member's details.
+  async function checkoutHold(user) {
+    if (!user?.memberId || !user.wixMemberId || !user.firstName || !user.lastName) return true;
+    const linked = await db.select('membership_registry',
+      'select=registry_id&' + db.eq('portal_member_id', user.memberId) + '&limit=1');
+    if (!linked.length) return true;
+    const receipts = await db.select('membership_payments',
+      'select=payment_id&' + db.eq('payer_email', normalize(user.email)) +
+      '&state=in.(pending_account,review)&limit=1');
+    return receipts.length > 0;
+  }
+
+  return { capture, reconcileAccount, checkoutHold };
 }
 
 module.exports = { createMembershipRegistry, preparePayment, paidYear };
