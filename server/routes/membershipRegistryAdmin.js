@@ -37,9 +37,9 @@ function registerMembershipRegistryAdmin(app,{requireAdminApi,enabled,db,invalid
       return ['admin_registry_link',{p_registry,p_member}];
     },
     record(b) {
-      const p_method=text(b.method),p_reference=text(b.reference,150),p_paid=text(b.paidDate,10),p_category=text(b.category),p_email=text(b.email).toLowerCase();
+      const p_method=text(b.method),p_reference=p_method==='zeffy'?text(b.reference,150).toLowerCase():text(b.reference,150),p_paid=text(b.paidDate,10),p_category=text(b.category),p_email=text(b.email).toLowerCase();
       const p_quantity=Number(b.quantity),p_amount=Number(b.amountCents);
-      if(!['etransfer','cash','cheque'].includes(p_method)||!p_reference||!dateOK(p_paid)||!['regular','student'].includes(p_category)||!validEmail(p_email)||!Number.isInteger(p_quantity)||p_quantity<1||p_quantity>20||p_amount!==p_quantity*(p_category==='regular'?3500:1500)||b.confirmed!==true)return null;
+      if(!['etransfer','cash','cheque','zeffy'].includes(p_method)||!p_reference||(p_method==='zeffy'&&(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(p_reference)||b.zeffyVerified!==true||!p_email))||!dateOK(p_paid)||!['regular','student'].includes(p_category)||!validEmail(p_email)||!Number.isInteger(p_quantity)||p_quantity<1||p_quantity>20||p_amount!==p_quantity*(p_category==='regular'?3500:1500)||b.confirmed!==true)return null;
       return ['admin_membership_record',{p_method,p_reference,p_paid,p_amount,p_quantity,p_category,p_payer:text(b.payer,200),p_email}];
     },
     allocate(b) {
