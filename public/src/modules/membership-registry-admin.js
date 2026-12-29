@@ -89,11 +89,11 @@
     }catch(e){showToast(e.message,'error');}
     finally{buttons.forEach((b,i)=>b.disabled=old[i]);}
   }
-  function updateAmount(){const amount=Number(record.elements.quantity.value)*(record.elements.category.value==='regular'?3500:1500);$('registryAmount').textContent=money(amount);return amount;}
+  function updateAmount(){const isZeffy=record.elements.method.value==='zeffy';$('registryZeffyVerification').hidden=!isZeffy;record.elements.zeffyVerified.required=isZeffy;record.elements.email.required=isZeffy;record.elements.reference.placeholder=isZeffy?'Original Zeffy payment ID (UUID)':'Unique receipt or transfer reference';if(!isZeffy)record.elements.zeffyVerified.checked=false;const amount=Number(record.elements.quantity.value)*(record.elements.category.value==='regular'?3500:1500);$('registryAmount').textContent=money(amount);return amount;}
   create.addEventListener('submit',e=>{e.preventDefault();submit(create,'create',asData(create));});
   link.addEventListener('submit',e=>{e.preventDefault();submit(link,'link',{...asData(link),confirmed:link.elements.confirmed.checked});});
   record.addEventListener('input',updateAmount);
-  record.addEventListener('submit',e=>{e.preventDefault();submit(record,'record',{...asData(record),amountCents:updateAmount(),confirmed:record.elements.confirmed.checked});});
+  record.addEventListener('submit',e=>{e.preventDefault();submit(record,'record',{...asData(record),amountCents:updateAmount(),confirmed:record.elements.confirmed.checked,zeffyVerified:record.elements.zeffyVerified.checked});});
   allocation.querySelector('[data-action=close]').formNoValidate=true;
   allocation.addEventListener('submit',e=>{
     e.preventDefault();
