@@ -50,3 +50,15 @@ test('link and closure require explicit confirmation',()=>harness(async({req,cal
   assert.equal((await req('/link',{registryId:1,memberId:'fixture',confirmed:true})).status,200);
   assert.equal((await req('/close',{paymentId:1,note:'duplicate receipt',confirmed:true})).status,200);
 }));
+
+test('staff Zeffy entry requires canonical receipt, email and independent verification',()=>harness(async({req,calls})=>{
+  const valid={method:'zeffy',reference:'AAAAAAAA-1111-2222-3333-BBBBBBBBBBBB',paidDate:'2026-12-28',quantity:2,category:'regular',amountCents:7000,email:'payer@example.invalid',confirmed:true,zeffyVerified:true};
+  for(const patch of [{reference:'receipt 1'},{email:''},{zeffyVerified:false},{amountCents:8000}]){
+    assert.equal((await req('/record',{...valid,...patch})).status,400);
+  }
+  assert.equal((await req('/record',valid,'member')).status,403);
+  assert.equal(calls.length,0);
+  assert.equal((await req('/record',valid)).status,200);
+  assert.equal(calls[0][1].p_reference,valid.reference.toLowerCase());
+  assert.equal(calls[0][1].p_method,'zeffy');
+}));
