@@ -147,3 +147,10 @@ test('unresolved payment holds checkout, but a new person with no payment may pr
   assert.equal((await newUser.me()).membershipCheckoutHold, false);
   assert.equal((await newUser.checkout()).code, 200);
 });
+
+test('membership page loads the shared Atlantic expiry formatter before rendering', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(require('node:path').join(__dirname, '../public/src/pages/membership.html'), 'utf8');
+  assert.ok(html.indexOf('/modules/portal.js') >= 0);
+  assert.ok(html.indexOf('/modules/portal.js') < html.indexOf('/modules/public-pages.js'));
+});
