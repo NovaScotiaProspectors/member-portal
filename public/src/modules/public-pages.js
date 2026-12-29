@@ -147,11 +147,13 @@ if (location.pathname === '/membership.html') {
             body.innerHTML = '<p>Could not determine the membership year. Please reload and try again.</p>';
             return;
           }
+          const checkoutHold = me.membershipCheckoutHold === true;
           const sv = m.studentVerification || { status: 'none' };
           const studentVerified = sv.status === 'verified';
           body.innerHTML = `
             <p class="section-label">${m.isMember ? 'Renew Membership' : 'Membership'}</p>
             ${m.isMember ? '<p class="membership-lead">Your current membership is active. Renew now for the next membership year.</p><div class="membership-links"><a class="secondary-btn" href="/dashboard.html">Member Dashboard</a><a class="secondary-btn" href="/index.html">Open Project Form</a><a class="secondary-btn" href="/network.html">Network</a></div>' : ''}
+            ${checkoutHold ? '<p class="membership-lead" role="status"><strong>Membership review pending.</strong> If you have already paid, please do not pay again. NSPA will verify your existing membership or payment. Students can still verify their school email below. Refresh this page after your verification or staff confirmation.</p>' : ''}
             <div class="membership-plan-grid">
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Student Member</p>
@@ -170,12 +172,12 @@ if (location.pathname === '/membership.html') {
                         <button type="button" class="secondary-btn" id="confirmStudentCodeBtn">Verify</button>
                       </div>
                     </div>`}
-                <button class="submit-btn membership-plan-btn" data-plan="student"${me.paymentsEnabled && studentVerified ? '' : ' disabled'}>Pay with Zeffy</button>
+                <button class="submit-btn membership-plan-btn" data-plan="student"${me.paymentsEnabled && !checkoutHold && studentVerified ? '' : ' disabled'}>Pay with Zeffy</button>
               </article>
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Regular Member</p>
                 <div class="membership-price"><span>CA$35</span><small>valid through Dec 31, ${expiryYear}</small></div>
-                <button class="submit-btn membership-plan-btn" data-plan="regular"${me.paymentsEnabled ? '' : ' disabled'}>Pay with Zeffy</button>
+                <button class="submit-btn membership-plan-btn" data-plan="regular"${me.paymentsEnabled && !checkoutHold ? '' : ' disabled'}>Pay with Zeffy</button>
               </article>
             </div>
             <ul class="membership-benefits">
@@ -185,11 +187,11 @@ if (location.pathname === '/membership.html') {
               <li>Membership runs until 31 December ${expiryYear}</li>
               ${julyBonus ? `<li><strong>New-member bonus:</strong> join on or after 1 July and the rest of ${expiryYear - 1} is included at no extra cost — your payment covers the ${expiryYear} membership year</li>` : ''}
             </ul>
-            ${me.paymentsEnabled ? '<p class="form-hint">Payment opens in Zeffy. Your access is activated automatically after Zeffy verifies the payment. Use the same email as your portal account.</p>' : '<p class="form-hint">Zeffy automatic checkout is not configured yet. Add the checkout URLs, API key, campaign IDs, and webhook described in .env.example.</p>'}
+            ${checkoutHold ? '' : me.paymentsEnabled ? '<p class="form-hint">Payment opens in Zeffy. Your access is activated automatically after Zeffy verifies the payment. Use the same email as your portal account.</p>' : '<p class="form-hint">Zeffy automatic checkout is not configured yet. Add the checkout URLs, API key, campaign IDs, and webhook described in .env.example.</p>'}
             <p class="auth-footer"><a href="#" id="logoutLink">Log out</a></p>`;
     
           document.querySelectorAll('.membership-plan-btn').forEach(btn => {
-            if (me.paymentsEnabled) btn.addEventListener('click', () => startCheckout(btn));
+            if (me.paymentsEnabled && !checkoutHold) btn.addEventListener('click', () => startCheckout(btn));
           });
           const sendStudentCodeBtn = document.getElementById('sendStudentCodeBtn');
           if (sendStudentCodeBtn) sendStudentCodeBtn.addEventListener('click', sendStudentCode);
