@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { safeNextPath } = require('../utils/nextPath');
+const { membershipOffer } = require('../membershipExpiry');
 
 const WIX_FLOW_COOKIE_PREFIX = 'nspa_wix_flow_';
 
@@ -67,7 +68,7 @@ function registerAuthRoutes(app, ctx) {
     setSession, clearSession, isActiveMember, publicMember, isAdmin, requireAuth,
     ZEFFY_STUDENT_URL, ZEFFY_REGULAR_URL,
     WIX_SITE_URL, WIX_MEMBER_LOGIN_URL, APP_BASE_URL, wixAuth, secureCookies,
-    findUserByWixMemberId, zeffy,
+    findUserByWixMemberId, zeffy, reconcileRegistryAccount, registryCheckoutHold,
   } = ctx;
 
   // Authentication is owned by Wix. Keeping these old endpoints closed prevents
@@ -99,6 +100,8 @@ function registerAuthRoutes(app, ctx) {
       ],
       paymentsEnabled: !!(ZEFFY_STUDENT_URL && ZEFFY_REGULAR_URL && zeffy.configured),
       automaticPaymentActivation: zeffy.configured,
+      membershipOffer: req.user ? membershipOffer(req.user, { active: isActiveMember(req.user) }) : null,
+      membershipCheckoutHold: !!(req.user && registryCheckoutHold && await registryCheckoutHold(req.user)),
     });
   });
   
@@ -203,6 +206,9 @@ function registerAuthRoutes(app, ctx) {
       if (user && user.wixMemberId && user.wixMemberId !== identity.wixMemberId) {
         return res.status(409).send('This portal account is already linked to another Wix account.');
       }
+      if (user?.accountStatus === 'deactivated') {
+        return res.status(403).send('This portal account is deactivated. Contact NSPA to restore access.');
+      }
       if (!user) {
         await appendUser({
           // Wix owns authentication and supplies the verified email/member ID.
@@ -219,7 +225,6 @@ function registerAuthRoutes(app, ctx) {
       } else {
         const updates = {};
         if (!user.wixMemberId) updates.wixMemberId = identity.wixMemberId;
-        if ((user.accountStatus || 'active') === 'deactivated') updates.accountStatus = 'active';
         if (Object.keys(updates).length) {
           await updateMembership(user.email, updates);
           invalidateSessionUser(user.email);
@@ -227,6 +232,10 @@ function registerAuthRoutes(app, ctx) {
         }
       }
 
+      if (reconcileRegistryAccount && !missingProfileFields(user).length) {
+        await reconcileRegistryAccount(user);
+        user = await findUserByEmail(user.email);
+      }
       setSession(res, user.email);
       if (missingProfileFields(user).length) return res.redirect(completeProfileUrl(next));
       return res.redirect(isActiveMember(user) ? (next || '/dashboard.html') : '/membership.html');
@@ -269,7 +278,11 @@ function registerAuthRoutes(app, ctx) {
 
       await updateMembership(req.user.email, { firstName, lastName, phone });
       invalidateSessionUser(req.user.email);
-      const user = await findUserByEmail(req.user.email);
+      let user = await findUserByEmail(req.user.email);
+      if (reconcileRegistryAccount) {
+        await reconcileRegistryAccount(user);
+        user = await findUserByEmail(req.user.email);
+      }
       const next = safeNextPath(body.next);
       res.json({
         ok: true,
@@ -300,7 +313,7 @@ function registerAuthRoutes(app, ctx) {
   });
   
   // Deactivate the account. The row (and its member ID + project history) is kept
-  // so the ID stays permanently reserved and can be restored on re-registration.
+  // so the ID stays permanently reserved; staff can restore access.
   app.post('/api/account/deactivate', requireAuth, async (req, res) => {
     try {
       const user = req.user;

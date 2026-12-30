@@ -494,7 +494,7 @@ if (location.pathname === '/dashboard.html') {
         function renderAccount(me) {
           const m = me.member;
           const expiry = m.isMember && m.membershipExpiry
-            ? `<p class="dash-line">Membership valid through <strong>${fmtDate(m.membershipExpiry)}</strong>.</p>` : '';
+            ? `<p class="dash-line">Membership valid through <strong>${NSPA.fmtMembershipExpiry(m.membershipExpiry)}</strong>.</p>` : '';
           const joinBtn = m.isMember
             ? `<button type="button" class="secondary-btn" id="cancelMembershipBtn">Cancel Membership</button>`
             : `<a class="submit-btn" href="/membership.html">Become a Member</a>`;

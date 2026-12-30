@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const ZEFFY_API_BASE = 'https://api.zeffy.com/api/v1';
 
 const text = value => String(value == null ? '' : value).trim();
@@ -23,7 +24,7 @@ function paymentId(payment) {
 }
 
 function paymentEmail(payment) {
-  const contact = payment && (payment.contact || payment.buyer || payment.customer || {});
+  const contact = payment && [payment.buyer, payment.contact, payment.customer].find(value => value && typeof value === 'object') || {};
   return text(
     (contact && (contact.email || contact.emailAddress || contact.email_address)) ||
     (payment && (payment.email || payment.buyerEmail || payment.buyer_email))
@@ -44,10 +45,10 @@ function paymentStatus(payment) {
 }
 
 function paymentCustomerId(payment) {
-  const contact = payment && (payment.contact || payment.buyer || payment.customer || {});
+  const contact = payment && [payment.buyer, payment.contact, payment.customer].find(value => value && typeof value === 'object') || {};
   return text(
     (contact && (contact.id || contact.contactId || contact.contact_id)) ||
-    (payment && (payment.contactId || payment.contact_id || payment.customerId || payment.customer_id))
+    (payment && (typeof payment.contact === 'string' ? payment.contact : payment.contactId || payment.contact_id || payment.customerId || payment.customer_id))
   );
 }
 
@@ -56,6 +57,19 @@ function approvedPlan(payment, campaigns = {}) {
   if (id && id === text(campaigns.student)) return 'student';
   if (id && id === text(campaigns.regular)) return 'regular';
   return '';
+}
+
+// Verify the exact bytes before any parsing or provider lookup.
+function verifyZeffySignature(rawBody, header, secret, now = Date.now()) {
+  if (!Buffer.isBuffer(rawBody) || typeof header !== 'string' || !secret) return false;
+  const pieces = header.split(',').map(x => x.trim());
+  const timestamps = pieces.filter(x => /^t=\d+$/.test(x));
+  const signatures = pieces.filter(x => /^v1=[a-f0-9]{64}$/i.test(x));
+  if (timestamps.length !== 1 || signatures.length !== 1) return false;
+  const t = timestamps[0].slice(2);
+  if (!Number.isSafeInteger(Number(t)) || Math.abs(now / 1000 - Number(t)) > 300) return false;
+  const expected = crypto.createHmac('sha256', secret).update(t + '.').update(rawBody).digest();
+  return crypto.timingSafeEqual(expected, Buffer.from(signatures[0].slice(3), 'hex'));
 }
 
 function createZeffyService({ apiKey, campaigns = {}, fetchImpl = fetch } = {}) {
@@ -86,7 +100,7 @@ function createZeffyService({ apiKey, campaigns = {}, fetchImpl = fetch } = {}) 
     // The callback body is only a notification. Authorization comes from this
     // independent API lookup with the organization's private Zeffy API key.
     const payment = await getPayment(id);
-    if (paymentId(payment) && paymentId(payment) !== id) {
+    if (paymentId(payment) !== id) {
       return { ok: false, status: 400, reason: 'payment_id_mismatch' };
     }
     if (paymentStatus(payment) !== 'succeeded') {
@@ -112,6 +126,7 @@ function createZeffyService({ apiKey, campaigns = {}, fetchImpl = fetch } = {}) 
 
 module.exports = {
   createZeffyService,
+  verifyZeffySignature,
   webhookEvent,
   webhookPayment,
   paymentId,

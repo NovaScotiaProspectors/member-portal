@@ -1,3 +1,59 @@
+const { membershipOffer } = require('../membershipExpiry');
+const { createZeffyService } = require('../services/zeffy');
+const { preparePayment } = require('../services/membershipRegistry');
+
+
+// Temporary verification uses a separate credential, never the webhook/checkout key.
+// Return only redacted diagnostics; do not log provider data or write to Supabase.
+async function checkZeffyConnection({ apiKey, campaignId, fetchImpl = fetch }) {
+  if (!apiKey || !campaignId) return { ok: false, reason: 'verification_not_configured' };
+  let lastStatus = null;
+  const readOnlyFetch = async (url, opts = {}) => {
+    const target = new URL(url);
+    if (target.origin !== 'https://api.zeffy.com' || !target.pathname.startsWith('/api/v1/payments')
+      || (opts.method && opts.method !== 'GET')) throw new Error('invalid verification request');
+    const response = await fetchImpl(url, {
+      ...opts, method: 'GET', redirect: 'error', signal: AbortSignal.timeout(15000),
+    });
+    lastStatus = response.status;
+    return response;
+  };
+  try {
+    const params = new URLSearchParams({ campaign: campaignId, status: 'succeeded', limit: '1' });
+    const response = await readOnlyFetch('https://api.zeffy.com/api/v1/payments?' + params, {
+      headers: { Authorization: 'Bearer ' + apiKey.trim(), Accept: 'application/json' },
+    });
+    if (!response.ok) return { ok: false, providerStatus: response.status, reason: 'payment_list_rejected' };
+    const data = await response.json();
+    if (!Array.isArray(data.data)) return { ok: false, providerStatus: 200, reason: 'unexpected_list_schema' };
+    const id = data.data[0]?.id;
+    if (!id) return { ok: true, providerStatus: 200, paymentSampleFound: false };
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id))
+      return { ok: false, providerStatus: 200, reason: 'unexpected_payment_id' };
+    const service = createZeffyService({ apiKey, campaigns: { regular: campaignId }, fetchImpl: readOnlyFetch });
+    const result = await service.verifyCompletedWebhook({ type: 'payment.completed', data: { id } });
+    return {
+      ok: true, providerStatus: 200, paymentSampleFound: true,
+      paymentVerified: result.ok === true,
+      eligibleForAutomaticReview: result.ok === true && preparePayment(result, { auto: true }).p_candidate === true,
+      // A review-only sample may be multi-member, refunded or incomplete.
+      // No receipt, identity, amount, date or provider body is returned.
+    };
+  } catch {
+    return { ok: false, providerStatus: lastStatus, reason: 'verification_request_failed' };
+  }
+}
+
+function zeffyVerificationConfig(env = process.env) {
+  if (env.APP_BASE_URL?.replace(/\/$/, '') !== 'https://nspa-portal-dev.onrender.com' ||
+      env.MEMBERSHIP_REGISTRY_ENABLED !== 'on' ||
+      env.MEMBERSHIP_REGISTRY_AUTO_RECONCILE !== 'off' ||
+      env.ZEFFY_API_KEY || env.ZEFFY_WEBHOOK_SECRET) return null;
+  const apiKey = (env.ZEFFY_VERIFICATION_KEY || '').trim();
+  const campaignId = (env.ZEFFY_REGULAR_CAMPAIGN_ID || '').trim();
+  return apiKey && campaignId ? { apiKey, campaignId } : null;
+}
+
 function csvValue(value) {
   const text = String(value == null ? '' : value);
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -16,6 +72,7 @@ function sendCsv(res, fileName, headers, rows) {
 function registerAdminRoutes(app, ctx) {
   const {
     requireAdminApi,
+    membershipRegistryEnabled = false,
     verifyMailer,
     mailer,
     mailFrom,
@@ -31,6 +88,19 @@ function registerAdminRoutes(app, ctx) {
     activateMembership,
     updateMembership,
   } = ctx;
+
+  let verificationInFlight = false;
+  app.get('/api/admin/zeffy-connection-check', requireAdminApi, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const config = zeffyVerificationConfig();
+    if (!config) return res.status(503).json({ ok: false, reason: 'verification_disabled' });
+    if (verificationInFlight) return res.status(429).json({ ok: false, reason: 'verification_in_progress' });
+    verificationInFlight = true;
+    try {
+      const result = await checkZeffyConnection(config);
+      res.status(result.ok ? 200 : 502).json(result);
+    } finally { verificationInFlight = false; }
+  });
 
   app.post('/api/admin/mail/test', requireAdminApi, async (req, res) => {
     const status = await verifyMailer();
@@ -70,7 +140,9 @@ function registerAdminRoutes(app, ctx) {
     try {
       const users = await listUsers();
       const activeMembers = users.filter(u => isActiveMember(u) && (u.accountStatus || 'active') !== 'deactivated').length;
-      res.json({ total: users.length, activeMembers, users });
+      res.json({ total: users.length, activeMembers, membershipRegistryEnabled, users: users.map(user => ({
+        ...user, membershipOffer: membershipOffer(user, { active: isActiveMember(user) && user.accountStatus !== 'deactivated' }),
+      })) });
     } catch (error) {
       console.error('admin members:', error.message);
       res.status(500).json({ error: 'Could not load members.' });
@@ -110,8 +182,15 @@ function registerAdminRoutes(app, ctx) {
       const user = users.find(u => u.memberId === memberId);
       if (!user) return res.status(404).json({ error: 'Member not found.' });
 
-      if (action === 'activate') {
-        await activateMembership(user.email, '', '', { nspaActivation: true });
+      if (action === 'activate' || action === 'renew') {
+        if (membershipRegistryEnabled) return res.status(409).json({error: 'Record and allocate the payment in Membership Registry instead.'});
+        if (user.accountStatus === 'deactivated') return res.status(409).json({ error: 'Restore the account before activating membership.' });
+        if (action === 'renew' && !membershipOffer(user, { active: isActiveMember(user) }).canRenew) {
+          return res.status(409).json({ error: 'This member is not eligible for an early renewal.' });
+        }
+        if (!(await activateMembership(user.email, '', '', { nspaActivation: true }))) {
+          return res.status(409).json({ error: 'Membership could not be activated.' });
+        }
       } else if (action === 'lapse') {
         await updateMembership(user.email, { membershipStatus: 'inactive', membershipExpiry: '' });
       } else if (action === 'deactivate') {
@@ -157,4 +236,4 @@ function registerAdminRoutes(app, ctx) {
   });
 }
 
-module.exports = { registerAdminRoutes };
+module.exports = { registerAdminRoutes, checkZeffyConnection, zeffyVerificationConfig };

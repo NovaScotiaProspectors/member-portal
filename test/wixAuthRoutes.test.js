@@ -317,3 +317,20 @@ test('parallel Wix sign-in attempts keep separate PKCE verifier cookies', async 
     assert.notEqual(firstFlowCookie, secondFlowCookie);
   } finally { h.close(); }
 });
+
+test('a deactivated portal account cannot reactivate itself through Wix sign-in', async () => {
+  const user = {
+    memberId: '00002', email: 'member@example.com', wixMemberId: 'wix-1',
+    firstName: 'Existing', lastName: 'Member', phone: '902-555-0100',
+    membershipStatus: 'inactive', accountStatus: 'deactivated',
+  };
+  const h = harness({ existingUser: user, linkedUser: user });
+  const cookies = await begin(h);
+  const response = responseDouble();
+  const state = Object.keys(cookies).find(name => name.startsWith('nspa_wix_flow_')).slice('nspa_wix_flow_'.length);
+  await h.handlers.get['/api/auth/wix/callback']({ query: { state, code: 'code-1' }, signedCookies: cookies }, response);
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.cookies.nspa_session, undefined);
+  assert.equal(h.users.get(user.email).accountStatus, 'deactivated');
+  assert.equal(h.calls.append, 0);
+});

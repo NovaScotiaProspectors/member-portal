@@ -25,8 +25,11 @@ const { registerOptionRoutes } = require('./routes/options');
 const { registerProfileRoutes } = require('./routes/profile');
 const { registerMembershipRoutes } = require('./routes/membership');
 const { registerAdminRoutes } = require('./routes/admin');
+const { registerMembershipRegistryAdmin } = require('./routes/membershipRegistryAdmin');
 const { registerIntegrationRoutes } = require('./routes/integrations');
 const { createZeffyService } = require('./services/zeffy');
+const { createMembershipRegistry } = require('./services/membershipRegistry');
+const { createWixEventsService } = require('./services/wixEvents');
 const { createWixAuth } = require('./services/wixAuth');
 const { clampInt } = require('./utils/numbers');
 const { parseDataRoomUrl, normalizeSubmissionCommodities, resolveProjectCommodityFields, planProjectEdit } = require('./projectEdits');
@@ -165,6 +168,8 @@ if (IS_PRODUCTION) app.set('trust proxy', 1);
 
 app.use(cookieParser(SESSION_SECRET));
 
+app.use('/api/webhooks/wix-events', express.text({ type: ['text/plain', 'application/jwt', 'application/octet-stream', 'application/json'], limit: '256kb' }));
+app.use('/api/webhooks/zeffy', express.json({ limit: '256kb', verify(req, res, buf) { req.rawBody = Buffer.from(buf); } }));
 app.use(express.json({ limit: '50mb' })); // raised limit for multiple GeoJSON payloads
 app.use(attachUser);
 
@@ -1669,7 +1674,34 @@ function appendUser(user) {
   return run;
 }
 
+// Explicit opt-in, only in a migrated Supabase environment. Leave both
+// flags off until the isolated development database has passed review.
+const membershipRegistry = USE_SUPABASE && process.env.MEMBERSHIP_REGISTRY_ENABLED === 'on'
+  ? createMembershipRegistry({
+      db: supabase, zeffy, findUserByEmail, studentVerificationOk,
+      auto: process.env.MEMBERSHIP_REGISTRY_AUTO_RECONCILE === 'on',
+      invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
+    })
+  : null;
+
+async function reconcileRegistryAccount(user) {
+  if (!membershipRegistry) return;
+  // A provider outage must not block login, but pending receipts remain durable
+  // for another sign-in or staff review.
+  try { await membershipRegistry.reconcileAccount(user); }
+  catch { console.warn('Membership registry reconciliation needs retry.'); }
+}
+
+async function registryCheckoutHold(user) {
+  if (!membershipRegistry) return false;
+  // Fail closed if the registry is unavailable: do not risk duplicate dues.
+  try { return await membershipRegistry.checkoutHold(user); }
+  catch { return true; }
+}
+
 registerAuthRoutes(app, {
+  registryCheckoutHold,
+  reconcileRegistryAccount,
   findUserByEmail,
   findUserByWixMemberId,
   updateMembership,
@@ -1696,6 +1728,17 @@ registerAuthRoutes(app, {
 });
 
 registerIntegrationRoutes(app, {
+  membershipRegistry,
+  zeffyWebhookSecret: process.env.ZEFFY_WEBHOOK_SECRET || '',
+  wixEvents: createWixEventsService({
+    publicKey: process.env.WIX_EVENTS_PUBLIC_KEY,
+    instanceId: process.env.WIX_EVENTS_INSTANCE_ID,
+    appId: process.env.WIX_EVENTS_APP_ID,
+    appSecret: process.env.WIX_EVENTS_APP_SECRET,
+    // Registration remains on Wix until the portal supports it again.
+    allowRegistrationLink: false,
+  }),
+  appBaseUrl: APP_BASE_URL,
   zeffy,
   findUserByEmail,
   activateMembership,
@@ -1831,7 +1874,7 @@ async function publicMember(user) {
 function publicStudentVerification(record) {
   if (!record) return { status: 'none', schoolEmail: '', institution: '', verifiedAt: null };
   return {
-    status: record.status || 'none',
+    status: record.status === 'verified' && !studentDomainAllowed(record.emailDomain || emailDomain(record.schoolEmail)) ? 'none' : (record.status || 'none'),
     schoolEmail: record.schoolEmail || '',
     institution: record.institution || '',
     verifiedAt: record.verifiedAt || null,
@@ -3313,6 +3356,11 @@ function requireAdminApi(req, res, next) {
   next();
 }
 
+registerMembershipRegistryAdmin(app, {
+  requireAdminApi, enabled: !!membershipRegistry, db: supabase,
+  invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
+});
+
 function requireAdminPage(req, res, next) {
   if (!req.user) {
     if (wixAuth.configured) return res.redirect(`/api/auth/wix${nextQuery(req.originalUrl)}`);
@@ -3368,6 +3416,7 @@ async function listUsers() {
 
 registerAdminRoutes(app, {
   requireAdminApi,
+  membershipRegistryEnabled: !!membershipRegistry,
   verifyMailer,
   mailer,
   mailFrom: MAIL_FROM,
@@ -3457,15 +3506,15 @@ async function activateMembership(email, paymentCustomerId, paymentReferenceId, 
   // A payment may only ever be consumed once, even if the webhook is replayed
   // after the membership expires or is cancelled.
   if (paymentReferenceId && user.subscriptionId === paymentReferenceId) return true;
-  // A first-time member has no memberSince yet (their member ID was only just
-  // issued). The July-1 bonus applies to them, not to lapsed-member renewals.
-  const newMember = !user || !user.memberSince;
+  // Only staff can restore a deactivated account; a payment must not do so.
+  if (user.accountStatus === 'deactivated') return false;
+  const newMember = !user.memberSince;
   const updates = {
     accountStatus: 'active',
     membershipStatus: 'active',
-    // The July bonus applies to paid first-time enrolments only. Accounts
-    // manually activated by NSPA always end on 31 December this year.
-    membershipExpiry: membershipExpiryDate({ newMember: newMember && !nspaActivation }),
+    // December renewals (including staff-recorded payments) cover next year.
+    // The July bonus is retained for first-time online enrolments.
+    membershipExpiry: membershipExpiryDate({ newMember: newMember && !nspaActivation, renewal: true, previousExpiry: user.membershipExpiry }),
   };
   if (paymentCustomerId) updates.paymentCustomerId = paymentCustomerId;
   if (paymentReferenceId) updates.subscriptionId = paymentReferenceId;
@@ -3483,7 +3532,7 @@ function emailDomain(email) {
 }
 
 function studentDomainAllowed(domain) {
-  if (!STUDENT_EMAIL_DOMAINS.length) return true;
+  if (!STUDENT_EMAIL_DOMAINS.length) return false;
   return STUDENT_EMAIL_DOMAINS.some(allowed => domain === allowed || domain.endsWith(`.${allowed}`));
 }
 
@@ -3501,6 +3550,8 @@ async function studentVerificationOk(memberId) {
 }
 
 registerMembershipRoutes(app, {
+  registryCheckoutHold,
+  reconcileRegistryAccount,
   requireAuth,
   portal,
   mailer,

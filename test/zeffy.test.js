@@ -57,3 +57,34 @@ test('ignores successful payments from unrelated campaigns', async () => {
 test('is not configured without an approved membership campaign', () => {
   assert.equal(createZeffyService({ apiKey: 'private-key' }).configured, false);
 });
+
+test('reads a scalar contact ID and buyer object from current Zeffy response', async () => {
+  const service = createZeffyService({apiKey:'synthetic-key',campaigns:{regular:'regular-campaign'},
+    fetchImpl:async()=>new Response(JSON.stringify({id:'test-payment',status:'succeeded',
+      campaign_id:'regular-campaign',contact:'test-contact',
+      buyer:{email:'Test@example.invalid',first_name:'Test',last_name:'Member'}}))});
+  const result=await service.verifyCompletedWebhook({type:'payment.completed',data:{id:'test-payment'}});
+  assert.equal(result.ok,true);
+  assert.equal(result.email,'test@example.invalid');
+  assert.equal(result.customerId,'test-contact');
+});
+test('rejects missing provider payment ID', async () => {
+  const service=createZeffyService({apiKey:'synthetic-key',campaigns:{regular:'regular-campaign'},
+    fetchImpl:async()=>new Response(JSON.stringify({status:'succeeded',campaign_id:'regular-campaign',
+      buyer:{email:'test@example.invalid'}}))});
+  assert.equal((await service.verifyCompletedWebhook({type:'payment.completed',data:{id:'test-payment'}})).reason,'payment_id_mismatch');
+});
+const {verifyZeffySignature}=require('../server/services/zeffy');
+const crypto=require('node:crypto');
+test('webhook signature validates raw bytes and timestamp, rejects tampering and replay',()=>{
+  const body=Buffer.from('{"type":"payment.completed","data":{"id":"synthetic"}}');
+  const secret='synthetic-secret', t=1766900000, now=t*1000;
+  const header='t='+t+',v1='+crypto.createHmac('sha256',secret).update(t+'.').update(body).digest('hex');
+  assert.equal(verifyZeffySignature(body,header,secret,now),true);
+  assert.equal(verifyZeffySignature(Buffer.from(body+' '),header,secret,now),false);
+  assert.equal(verifyZeffySignature(body,header,'wrong',now),false);
+  assert.equal(verifyZeffySignature(body,header,secret,now+301000),false);
+  assert.equal(verifyZeffySignature(body,header,secret,now-301000),false);
+  assert.equal(verifyZeffySignature(body,'',secret,now),false);
+  assert.equal(verifyZeffySignature(body,header+',v1='+'0'.repeat(64),secret,now),false);
+});

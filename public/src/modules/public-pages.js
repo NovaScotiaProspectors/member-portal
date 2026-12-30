@@ -119,9 +119,10 @@ if (location.pathname === '/membership.html') {
             return;
           }
     
-          if (m.isMember) {
+          const offer = me.membershipOffer;
+          if (m.isMember && !offer?.canRenew) {
             const expiry = m.membershipExpiry
-              ? new Date(m.membershipExpiry).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })
+              ? NSPA.fmtMembershipExpiry(m.membershipExpiry, 'long')
               : '';
             body.innerHTML = `
               <p class="section-label">Your Membership</p>
@@ -139,17 +140,20 @@ if (location.pathname === '/membership.html') {
             return;
           }
     
-          // New members (no memberSince yet) who join on or after 1 July get the
-          // rest of this year free — their payment covers the following year.
-          // Renewals (lapsed members re-joining) stay on the current-year expiry.
-          const now = new Date();
-          const isNewMember = !m.memberSince;
-          const julyBonus = isNewMember && now.getMonth() >= 6;
-          const expiryYear = julyBonus ? now.getFullYear() + 1 : now.getFullYear();
+          // Use the server's Atlantic membership calendar for the displayed term.
+          const expiryYear = offer?.expiryYear;
+          const julyBonus = !!offer?.newMemberBonus;
+          if (!Number.isInteger(expiryYear)) {
+            body.innerHTML = '<p>Could not determine the membership year. Please reload and try again.</p>';
+            return;
+          }
+          const checkoutHold = me.membershipCheckoutHold === true;
           const sv = m.studentVerification || { status: 'none' };
           const studentVerified = sv.status === 'verified';
           body.innerHTML = `
-            <p class="section-label">Membership</p>
+            <p class="section-label">${m.isMember ? 'Renew Membership' : 'Membership'}</p>
+            ${m.isMember ? '<p class="membership-lead">Your current membership is active. Renew now for the next membership year.</p><div class="membership-links"><a class="secondary-btn" href="/dashboard.html">Member Dashboard</a><a class="secondary-btn" href="/index.html">Open Project Form</a><a class="secondary-btn" href="/network.html">Network</a></div>' : ''}
+            ${checkoutHold ? '<p class="membership-lead" role="status"><strong>Membership review pending.</strong> If you have already paid, please do not pay again. NSPA will verify your existing membership or payment. Students can still verify their school email below. Refresh this page after your verification or staff confirmation.</p>' : ''}
             <div class="membership-plan-grid">
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Student Member</p>
@@ -161,18 +165,19 @@ if (location.pathname === '/membership.html') {
                       <input id="studentInstitution" type="text" maxlength="120" value="${esc(sv.institution || '')}" autocomplete="organization" />
                       <label for="studentEmail">School email</label>
                       <input id="studentEmail" type="email" value="${esc(sv.schoolEmail || '')}" autocomplete="email" />
+                      <p class="form-hint">Use an approved Canadian post-secondary school email. We will email a six-digit code, valid for 15 minutes. Check your spam folder if it does not arrive.</p>
                       <button type="button" class="secondary-btn" id="sendStudentCodeBtn">Send Code</button>
                       <div class="student-code-row">
                         <input id="studentCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="6-digit code" />
                         <button type="button" class="secondary-btn" id="confirmStudentCodeBtn">Verify</button>
                       </div>
                     </div>`}
-                <button class="submit-btn membership-plan-btn" data-plan="student"${me.paymentsEnabled && studentVerified ? '' : ' disabled'}>Pay with Zeffy</button>
+                <button class="submit-btn membership-plan-btn" data-plan="student"${me.paymentsEnabled && !checkoutHold && studentVerified ? '' : ' disabled'}>Pay with Zeffy</button>
               </article>
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Regular Member</p>
                 <div class="membership-price"><span>CA$35</span><small>valid through Dec 31, ${expiryYear}</small></div>
-                <button class="submit-btn membership-plan-btn" data-plan="regular"${me.paymentsEnabled ? '' : ' disabled'}>Pay with Zeffy</button>
+                <button class="submit-btn membership-plan-btn" data-plan="regular"${me.paymentsEnabled && !checkoutHold ? '' : ' disabled'}>Pay with Zeffy</button>
               </article>
             </div>
             <ul class="membership-benefits">
@@ -180,13 +185,13 @@ if (location.pathname === '/membership.html') {
               <li>Confirm claim locations on the map</li>
               <li>Live metal &amp; mineral prices</li>
               <li>Membership runs until 31 December ${expiryYear}</li>
-              ${julyBonus ? `<li><strong>New-member bonus:</strong> join on or after 1 July and the rest of ${now.getFullYear()} is included at no extra cost — your payment covers the ${expiryYear} membership year</li>` : ''}
+              ${julyBonus ? `<li><strong>New-member bonus:</strong> join on or after 1 July and the rest of ${expiryYear - 1} is included at no extra cost — your payment covers the ${expiryYear} membership year</li>` : ''}
             </ul>
-            ${me.paymentsEnabled ? '<p class="form-hint">Payment opens in Zeffy. Your access is activated automatically after Zeffy verifies the payment. Use the same email as your portal account.</p>' : '<p class="form-hint">Zeffy automatic checkout is not configured yet. Add the checkout URLs, API key, campaign IDs, and webhook described in .env.example.</p>'}
+            ${checkoutHold ? '' : me.paymentsEnabled ? '<p class="form-hint">Payment opens in Zeffy. Your access is activated automatically after Zeffy verifies the payment. Use the same email as your portal account.</p>' : '<p class="form-hint">Zeffy automatic checkout is not configured yet. Add the checkout URLs, API key, campaign IDs, and webhook described in .env.example.</p>'}
             <p class="auth-footer"><a href="#" id="logoutLink">Log out</a></p>`;
     
           document.querySelectorAll('.membership-plan-btn').forEach(btn => {
-            if (me.paymentsEnabled) btn.addEventListener('click', () => startCheckout(btn));
+            if (me.paymentsEnabled && !checkoutHold) btn.addEventListener('click', () => startCheckout(btn));
           });
           const sendStudentCodeBtn = document.getElementById('sendStudentCodeBtn');
           if (sendStudentCodeBtn) sendStudentCodeBtn.addEventListener('click', sendStudentCode);
@@ -235,7 +240,7 @@ if (location.pathname === '/membership.html') {
                 schoolEmail: document.getElementById('studentEmail').value,
               }),
             });
-            showToast('Verification code sent.', 'success');
+            showToast(d.alreadyVerified ? 'School email already verified.' : 'Verification code sent. Check your inbox and spam folder.', 'success');
             const me = await api('/api/me');
             me.member.studentVerification = d.verification;
             render(me);

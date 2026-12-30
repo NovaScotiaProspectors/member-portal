@@ -26,6 +26,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
 
     const PROJECT_STATUSES = ['Pending', 'Submitted', 'Under Review', 'Approved', 'Revisions Requested', 'Rejected', 'Resubmitted'];
     let allMembers = [];
+    let membershipRegistryEnabled = false;
     let allProjects = [];
 
     projectStatusFilter.innerHTML += PROJECT_STATUSES.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
@@ -62,7 +63,8 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
       return `<div class="admin-action-group">
         ${u.membershipStatus === 'active'
           ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="lapse">Mark Lapsed</button>`
-          : `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="activate">Activate</button>`}
+          : membershipRegistryEnabled ? '<a href="#registryPanel">Record payment</a>' : `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="activate">Activate</button>` }
+        ${!membershipRegistryEnabled && u.membershipOffer?.canRenew ? `<button type="button" class="secondary-btn admin-mini-btn member-action-btn" data-id="${esc(u.memberId)}" data-action="renew">Record Renewal</button>` : ''}
         <button type="button" class="text-danger-btn admin-mini-danger member-action-btn" data-id="${esc(u.memberId)}" data-action="deactivate">Deactivate</button>
       </div>`;
     }
@@ -189,6 +191,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
       try {
         const data = await api('/api/admin/members');
         allMembers = data.users || [];
+        membershipRegistryEnabled = !!data.membershipRegistryEnabled;
         populateProjectMemberSelect();
         renderMembers();
       } catch (e) {
@@ -228,7 +231,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
           <tr>
             <td><strong>${esc(u.firstName)} ${esc(u.lastName)}</strong><br><span class="project-date">${esc(u.memberId)}</span></td>
             <td class="mono">${esc(u.email)}<br>${esc(u.phone) || '-'}</td>
-            <td>${statusBadge(u.membershipStatus)}<br><span class="project-date">${fmtDate(u.membershipExpiry)}</span><br><span class="project-date">Student: ${esc((u.studentVerification && u.studentVerification.status) || 'none')}</span></td>
+            <td>${statusBadge(u.membershipStatus)}<br><span class="project-date">${NSPA.fmtMembershipExpiry(u.membershipExpiry)}</span><br><span class="project-date">Student: ${esc((u.studentVerification && u.studentVerification.status) || 'none')}</span></td>
             <td>${(u.networkStatus || 'out') === 'joined' ? '<span class="status-badge status-active">Joined</span>' : '<span class="status-badge status-none">Out</span>'}</td>
             <td>${(u.accountStatus || 'active') === 'deactivated' ? '<span class="status-badge status-inactive">Deactivated</span>' : '<span class="status-badge status-active">Active</span>'}</td>
             <td>${memberActions(u)}</td>
@@ -239,6 +242,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
     async function updateMember(btn) {
       const action = btn.dataset.action;
       if (action === 'deactivate' && !confirm('Deactivate this account?')) return;
+      if (action === 'renew' && !confirm('Confirm payment received for the next membership year?')) return;
       btn.disabled = true;
       try {
         await api(`/api/admin/members/${encodeURIComponent(btn.dataset.id)}/status`, {
@@ -434,6 +438,7 @@ const { esc, api, showToast, fmtDateTime } = NSPA;
 
     refreshOverviewBtn.addEventListener('click', loadOverview);
     refreshMembersBtn.addEventListener('click', loadMembers);
+    document.addEventListener('membership-registry-changed', () => { loadMembers(); loadOverview(); });
     refreshProjectsBtn.addEventListener('click', loadProjects);
     [memberSearch, memberStatusFilter, memberNetworkFilter].forEach(el => el.addEventListener('input', renderMembers));
     [projectSearch, projectStatusFilter, projectVisibilityFilter].forEach(el => el.addEventListener('input', renderProjects));
