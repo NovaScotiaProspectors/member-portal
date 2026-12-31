@@ -24,6 +24,7 @@ const { registerClaimRoutes } = require('./routes/claims');
 const { registerOptionRoutes } = require('./routes/options');
 const { registerProfileRoutes } = require('./routes/profile');
 const { registerMembershipRoutes } = require('./routes/membership');
+const { registerMembershipIdentityRoutes } = require('./routes/membershipIdentity');
 const { registerAdminRoutes } = require('./routes/admin');
 const { registerMembershipRegistryAdmin } = require('./routes/membershipRegistryAdmin');
 const { registerIntegrationRoutes } = require('./routes/integrations');
@@ -1699,7 +1700,10 @@ async function registryCheckoutHold(user) {
   catch { return true; }
 }
 
+const membershipIdentityEnabled = !!membershipRegistry && process.env.MEMBERSHIP_EMAIL_VALIDATION === 'on' && SESSION_SECRET.length >= 32 && SESSION_SECRET !== 'test-session';
+
 registerAuthRoutes(app, {
+  membershipIdentityEnabled,
   registryCheckoutHold,
   reconcileRegistryAccount,
   findUserByEmail,
@@ -3549,6 +3553,12 @@ async function studentVerificationOk(memberId) {
   return studentDomainAllowed(record.emailDomain || emailDomain(record.schoolEmail));
 }
 
+registerMembershipIdentityRoutes(app, {
+  enabled: membershipIdentityEnabled, requireAuth, db: supabase, secret: SESSION_SECRET,
+  mailer, mailFrom: MAIL_FROM,
+  invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
+});
+
 registerMembershipRoutes(app, {
   registryCheckoutHold,
   reconcileRegistryAccount,
@@ -3651,3 +3661,4 @@ async function shutdown(signal) {
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+
