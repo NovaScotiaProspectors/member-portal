@@ -1,3 +1,5 @@
+const { snapshotPath, identifySnapshot } = require('./geologySnapshot');
+const path = require('node:path');
 // Query only the two provincial polygon datasets already displayed on the map.
 const BASE = 'https://fletcher.novascotia.ca/arcgis/rest/services';
 const SOURCES = {
@@ -46,6 +48,17 @@ async function queryGeology(kind, lat, lng, fetchImpl = fetch) {
 }
 
 function registerGeologyRoutes(app, { fetchImpl = fetch } = {}) {
+  app.get('/api/geology/:kind/snapshot', (req, res) => {
+    if (!Object.hasOwn(SOURCES, req.params.kind)) return res.status(400).json({ error: 'Unknown geology layer.' });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Type', 'application/geo+json');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(snapshotPath(req.params.kind));
+  });
+  app.get('/api/geology/:kind/licence', (req, res) => {
+    if (!Object.hasOwn(SOURCES, req.params.kind)) return res.status(400).json({ error: 'Unknown geology layer.' });
+    res.type('text/plain').sendFile(path.join(path.dirname(snapshotPath(req.params.kind)), req.params.kind + '-licence.txt'));
+  });
   app.get('/api/geology/:kind', async (req, res) => {
     const kind = req.params.kind;
     if (!Object.hasOwn(SOURCES, kind)) {
@@ -57,7 +70,7 @@ function registerGeologyRoutes(app, { fetchImpl = fetch } = {}) {
       return res.status(400).json({ error: 'Valid latitude and longitude are required.' });
     }
     try {
-      const result = await queryGeology(kind, lat, lng, fetchImpl);
+      const result = await identifySnapshot(kind, lat, lng);
       res.setHeader('Cache-Control', 'public, max-age=300');
       res.json(result);
     } catch (error) {
