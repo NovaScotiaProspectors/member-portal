@@ -54,6 +54,7 @@
     const token=++generation;
     $('registryStatus').textContent='Loading registry…';
     $('registryRefresh').disabled=true;
+    $('registryExport').disabled=true;
     try{
       const data=await Promise.all([pages(),pages('accounts=true'),pages('review=true'),pages('ledger=true'),pages('candidates=true')]);
       if(token!==generation)return;
@@ -61,6 +62,7 @@
       allocation.hidden=true;
       render();
       $('registryContent').hidden=false;
+      $('registryExport').disabled=false;
       $('registryStatus').textContent=people.length+' registered members · '+review.length+' open receipts';
     }catch(e){if(token===generation){$('registryContent').hidden=true;$('registryStatus').textContent=e.message;}}
     finally{if(token===generation)$('registryRefresh').disabled=false;}
@@ -104,6 +106,23 @@
     submit(allocation,action,data);
   });
   $('registryCancel').addEventListener('click',()=>allocation.hidden=true);
+  $('registryExport').addEventListener('click',()=>{
+    // Registry email is the contact address, independent of the portal login.
+    // Include all paid current terms (even unlinked members), not search results.
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Halifax',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const part=t=>parts.find(p=>p.type===t).value;
+    const today=[part('year'),part('month'),part('day')].join('-');
+    const paid=people.filter(r=>(r.membership_terms||[]).some(t=>t.expiry_date>=today));
+    const emails=[...new Set(paid.map(r=>String(r.email||'').trim().toLowerCase()).filter(e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))].sort();
+    const missing=paid.filter(r=>!/^([^\s@]+)@[^\s@]+\.[^\s@]+$/.test(String(r.email||'').trim())).length;
+    if(!emails.length){showToast('No current paid member email addresses found.','error');return;}
+    if(!confirm('Download '+emails.length+' unique paid member email addresses? '+missing+' current member(s) have no valid contact email. Keep this file private.'))return;
+    const cell=v=>'"'+(/^[=+@-]/.test(v)?"'"+v:v).replace(/"/g,'""')+'"';
+    const blob=new Blob(['Email\r\n'+emails.map(cell).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download='nspa-paid-member-emails-'+today+'.csv';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
   $('registryRefresh').addEventListener('click',refresh);
   $('registrySearch').addEventListener('input',renderPeople);
   $('registryYear').addEventListener('change',renderPeople);
