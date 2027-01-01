@@ -90,6 +90,44 @@ function createZeffyService({ apiKey, campaigns = {}, fetchImpl = fetch } = {}) 
     return data.payment || data.data || data;
   }
 
+  // Read-only enumeration of a fixed date range, following Zeffy's cursor.
+  // Never infer successful completion of a partial or malformed listing.
+  async function* membershipPaymentIds({ from, through }) {
+    if (!key || !Number.isSafeInteger(from) || !Number.isSafeInteger(through) || from > through) {
+      throw new Error('Zeffy reconciliation configuration invalid.');
+    }
+    const campaignIds = [...new Set([text(campaigns.regular), text(campaigns.student)].filter(Boolean))];
+    if (!campaignIds.length) throw new Error('No Zeffy membership campaigns configured.');
+    for (const campaign of campaignIds) {
+      let cursor;
+      const seen = new Set();
+      do {
+        const params = new URLSearchParams({ campaign, status: 'succeeded', limit: '100',
+          'created[gte]': String(from), 'created[lte]': String(through) });
+        if (cursor) params.set('starting_after', cursor);
+        const response = await fetchImpl(ZEFFY_API_BASE + '/payments?' + params, {
+          headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) throw new Error('Zeffy list payments failed (' + response.status + ').');
+        const page = await response.json();
+        if (!Array.isArray(page.data) || typeof page.has_more !== 'boolean') throw new Error('Invalid Zeffy payment page.');
+        for (const payment of page.data) {
+          const id = paymentId(payment);
+          if (!id || paymentCampaignId(payment) !== campaign || paymentStatus(payment) !== 'succeeded' ||
+              !Number.isSafeInteger(payment.created) || payment.created < from || payment.created > through) {
+            throw new Error('Unexpected Zeffy payment in listing.');
+          }
+          yield id;
+        }
+        if (!page.has_more) break;
+        cursor = text(page.next_cursor);
+        if (!cursor || seen.has(cursor) || !page.data.length || seen.size >= 1000) throw new Error('Invalid or excessive Zeffy pagination.');
+        seen.add(cursor);
+      } while (true);
+    }
+  }
+
   async function verifyCompletedWebhook(body) {
     if (webhookEvent(body) !== 'payment.completed') {
       return { ok: false, ignored: true, reason: 'unsupported_event' };
@@ -121,7 +159,7 @@ function createZeffyService({ apiKey, campaigns = {}, fetchImpl = fetch } = {}) 
     };
   }
 
-  return { configured: !!(key && (text(campaigns.student) || text(campaigns.regular))), getPayment, verifyCompletedWebhook };
+  return { configured: !!(key && (text(campaigns.student) || text(campaigns.regular))), getPayment, verifyCompletedWebhook, membershipPaymentIds };
 }
 
 module.exports = {
