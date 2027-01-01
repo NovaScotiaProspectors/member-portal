@@ -123,7 +123,13 @@
           <div class="prices-toolbar">
             <p class="section-label" style="margin-bottom:0;">Membership Registry</p>
             <button type="button" class="secondary-btn" id="registryRefresh">Refresh</button>
-            <button type="button" class="secondary-btn" id="registryExport" disabled>Export current paid member emails</button>
+            <div class="field"><label for="registryExportGroup">Export email list</label><select id="registryExportGroup">
+              <option value="paid">Current paid members</option>
+              <option value="all">All registry members</option>
+              <option value="not-renewed">Past paid, not currently renewed</option>
+              <option value="unlinked">Current paid, no linked login</option>
+            </select></div>
+            <button type="button" class="secondary-btn" id="registryExport" disabled>Download email CSV</button>
           </div>
           <p class="form-hint" id="registryStatus" role="status">Loading registry…</p>
           <div id="registryContent" hidden>
@@ -157,6 +163,39 @@
                 <label class="field full"><span><input type="checkbox" name="confirmed" required> I independently confirmed both records belong to the same person.</span></label>
                 <div class="field"><button class="submit-btn" type="submit">Link account</button></div>
               </form>
+            </details>
+
+            <details class="admin-create-project">
+              <summary>Edit member contact email</summary>
+              <p class="form-hint">Changes the registry mailing address only, not the member's Wix login or payment receipts. Verify the new address with the member.</p>
+              <form id="registryContact" class="admin-create-grid">
+                <div class="field"><label for="registryContactMember">Registry member</label><select id="registryContactMember" name="registryId" required></select></div>
+                <div class="field"><label for="registryContactEmail">Contact email</label><input id="registryContactEmail" name="email" type="email" maxlength="200"></div>
+                <div class="field full"><label for="registryContactNote">Verification note</label><input id="registryContactNote" name="note" required minlength="5" maxlength="500"></div>
+                <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirmed this contact change with the member.</span></label>
+                <div class="field"><button class="submit-btn" type="submit">Save contact email</button></div>
+              </form>
+            </details>
+            <details class="admin-create-project">
+              <summary>Transfer linked portal account</summary>
+              <p class="form-hint">Transfer membership access to another existing verified login for the same person. The old login loses paid access; the registry, receipts and terms stay intact. Accounts with saved activity or independent memberships require separate review.</p>
+              <form id="registryTransfer" class="admin-create-grid">
+                <div class="field"><label for="registryTransferMember">Linked registry member</label><select id="registryTransferMember" name="registryId" required></select></div>
+                <div class="field"><label for="registryTransferFrom">Current login</label><output id="registryTransferFrom">Choose member</output></div>
+                <div class="field"><label for="registryTransferTo">Replacement login</label><select id="registryTransferTo" name="toMemberId" required></select></div>
+                <div class="field full"><label for="registryTransferNote">Verification note</label><input id="registryTransferNote" name="note" required minlength="5" maxlength="500"></div>
+                <label class="field full"><span><input type="checkbox" name="confirmed" required> I independently confirmed both logins belong to this member and they want to switch.</span></label>
+                <div class="field"><button class="submit-btn" type="submit">Transfer membership access</button></div>
+              </form>
+            </details>
+            <details class="admin-create-project">
+              <summary>Preview Zeffy reconciliation</summary>
+              <p class="form-hint">Read-only check of successful Zeffy membership payments and existing receipt records. No membership, receipt or payment is changed.</p>
+              <form id="registrySyncPreview" class="admin-create-grid">
+                <div class="field"><label for="registrySyncSince">Start date (UTC)</label><input id="registrySyncSince" type="date" name="since" required></div>
+                <div class="field"><button class="submit-btn" type="submit">Run read-only preview</button></div>
+              </form>
+              <p class="form-hint" id="registrySyncResult" role="status"></p>
             </details>
 
             <h2>Manual payments</h2>
