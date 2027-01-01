@@ -114,7 +114,7 @@ function harness({ historic = false, provider = payment, renewed = false } = {})
   }
   async function me() { const res = response(); await handlers.get['/api/me']({user},res); return res.body; }
   async function checkout() { const res = response(); await handlers.post['/api/checkout']({user,body:{plan:'regular'}},res); return res; }
-  return { sync: () => registry.syncPayments('2026-12-01T00:00:00Z'), webhook, profile, me, checkout, counts: () => ({ applies, fetches }), state: () => receipt?.state };
+  return { sync: (dryRun=false) => registry.syncPayments('2026-12-01T00:00:00Z',{dryRun}), webhook, profile, me, checkout, counts: () => ({ applies, fetches }), state: () => receipt?.state };
 }
 
 test('signed pre-signup receipt is reverified at profile completion and bypasses checkout', async () => {
@@ -185,4 +185,17 @@ test('daily catch-up routes ambiguous or refunded payments to review', async () 
   const h = harness({renewed: true, provider: {...payment, refund_status: 'partial', refunds: [{amount: 100}]}});
   assert.equal((await h.sync()).review, 1);
   assert.equal(h.counts().applies, 0);
+});
+
+test('daily reconciliation read-only preview verifies payment without recording or activating it', async () => {
+  const h=harness({renewed:true});
+  const r=await h.sync(true);
+  assert.equal(r.dryRun,true);
+  assert.equal(r.scanned,1);
+  assert.equal(r.pending,1);
+  assert.equal(h.state(),undefined);
+  assert.equal(h.counts().applies,0);
+  assert.equal((await h.sync()).applied,1);
+  assert.equal((await h.sync(true)).skipped,1);
+  assert.equal(h.counts().applies,1);
 });
