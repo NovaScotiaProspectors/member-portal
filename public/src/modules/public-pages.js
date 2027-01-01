@@ -154,6 +154,18 @@ if (location.pathname === '/membership.html') {
             <p class="section-label">${m.isMember ? 'Renew Membership' : 'Membership'}</p>
             ${m.isMember ? '<p class="membership-lead">Your current membership is active. Renew now for the next membership year.</p><div class="membership-links"><a class="secondary-btn" href="/dashboard.html">Member Dashboard</a><a class="secondary-btn" href="/index.html">Open Project Form</a><a class="secondary-btn" href="/network.html">Network</a></div>' : ''}
             ${checkoutHold ? '<p class="membership-lead" role="status"><strong>Membership review pending.</strong> If you have already paid, please do not pay again. NSPA will verify your existing membership or payment. Students can still verify their school email below. Refresh this page after your verification or staff confirmation.</p>' : ''}
+            ${checkoutHold && me.membershipIdentityEnabled && !m.isMember ? `
+              <div class="student-verify-box">
+                <p class="section-label">Already paid? Verify your membership</p>
+                <p class="form-hint">Use the same email you registered with. We will send an eight-digit code if your existing membership matches.</p>
+                <button type="button" class="secondary-btn" id="sendMembershipCode">Send verification code</button>
+                <label for="membershipIdentityCode">Verification code</label>
+                <div class="student-code-row">
+                  <input id="membershipIdentityCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" />
+                  <button type="button" class="secondary-btn" id="confirmMembershipCode">Verify membership</button>
+                </div>
+                <p class="form-hint" id="membershipIdentityMessage" role="status"></p>
+              </div>` : ''}
             <div class="membership-plan-grid">
               <article class="membership-plan">
                 <p class="membership-plan-kicker">Student Member</p>
@@ -193,6 +205,29 @@ if (location.pathname === '/membership.html') {
           document.querySelectorAll('.membership-plan-btn').forEach(btn => {
             if (me.paymentsEnabled && !checkoutHold) btn.addEventListener('click', () => startCheckout(btn));
           });
+          const sendMembershipCode = document.getElementById('sendMembershipCode');
+          const confirmMembershipCode = document.getElementById('confirmMembershipCode');
+          async function identityRequest(btn, endpoint, payload) {
+            btn.disabled = true;
+            const message = document.getElementById('membershipIdentityMessage');
+            try {
+              const result = await api('/api/membership-identity/' + endpoint, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              });
+              if (endpoint === 'confirm') {
+                window.location.replace('/dashboard.html');
+              } else {
+                message.textContent = result.message;
+                document.getElementById('membershipIdentityCode').focus();
+              }
+            } catch (e) { message.textContent = e.message; }
+            finally { btn.disabled = false; }
+          }
+          if (sendMembershipCode) sendMembershipCode.addEventListener('click', () =>
+            identityRequest(sendMembershipCode, 'send', {}));
+          if (confirmMembershipCode) confirmMembershipCode.addEventListener('click', () =>
+            identityRequest(confirmMembershipCode, 'confirm', { code: document.getElementById('membershipIdentityCode').value }));
           const sendStudentCodeBtn = document.getElementById('sendStudentCodeBtn');
           if (sendStudentCodeBtn) sendStudentCodeBtn.addEventListener('click', sendStudentCode);
           const confirmStudentCodeBtn = document.getElementById('confirmStudentCodeBtn');
@@ -414,3 +449,4 @@ if (location.pathname === '/prices.html') {
         setInterval(loadPrices, 90000); // auto-refresh every 90s
   })();
 }
+
