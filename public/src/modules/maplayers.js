@@ -274,18 +274,34 @@ function otherExplorationLicencesLayer() {
 
   return layer;
 }  
-  // Keep geology as lightweight image tiles. Identify the mapped polygon at a
-  // clicked point through our same-origin API; no province-wide vectors needed.
+  // Use the same published provincial snapshot for both drawing and identification.
   const geologyInfo = {
     bedrock: {
       label: 'Bedrock geology',
-      source: 'https://fletcher.novascotia.ca/arcgis/rest/services/geoscience/bedrockgeologyprovscale_new/MapServer/11',
+      source: 'https://novascotia.ca/natr/meb/download/dp043.asp',
     },
     surficial: {
       label: 'Surficial geology',
-      source: 'https://fletcher.novascotia.ca/arcgis/rest/services/surficial/Surficial_Geology_Units/MapServer/16',
+      source: 'https://novascotia.ca/natr/meb/download/dp036.asp',
     },
   };
+
+  function geologySnapshotLayer(kind) {
+    const layer = L.geoJSON(null, {
+      interactive: false,
+      attribution: 'Geology: Province of Nova Scotia DNR (published snapshot)',
+      style: feature => ({
+        color: feature.properties.fillColor || '#999',
+        fillColor: feature.properties.fillColor || '#999',
+        weight: 0.6, opacity: 0.65, fillOpacity: 0.55,
+      }),
+    });
+    fetch('/api/geology/' + kind + '/snapshot')
+      .then(r => { if (!r.ok) throw new Error('Geology snapshot could not be loaded.'); return r.json(); })
+      .then(data => { layer.addData(data); layer.bringToBack(); })
+      .catch(error => layer.fire('data:error', { error }));
+    return layer;
+  }
 
   function geologyValue(unit, field) {
     const value = firstProp(unit, [field]);
@@ -332,7 +348,7 @@ function otherExplorationLicencesLayer() {
       <p class="map-legend-title">${esc(info.label)}</p>
       ${content}
       ${data?.truncated ? '<p>Additional units may be available from the source.</p>' : ''}
-      <p style="font-size:11px;"><a href="${info.source}" target="_blank" rel="noopener noreferrer">Source: Province of Nova Scotia</a></p>
+      <p style="font-size:11px;"><a href="${info.source}" target="_blank" rel="noopener noreferrer">Source: Province of Nova Scotia DNR</a> · Published snapshot (2006 edition; not live) · <a href="/api/geology/${kind}/licence" target="_blank" rel="noopener noreferrer">Data licence</a></p>
     </section>`;
   }
 
@@ -490,12 +506,14 @@ function otherExplorationLicencesLayer() {
     {
       id: 'bedrock', label: 'Bedrock geology', group: 'Geology',
       hint: 'Click the map to identify rock units',
-      make: () => arcgis(`${GEOSCIENCE}/bedrockgeologyprovscale_new/MapServer`, { opacity: 0.55 }),
+      hint: 'Published provincial snapshot (2006 edition)',
+      make: () => geologySnapshotLayer('bedrock'),
     },
     {
       id: 'surficial', label: 'Surficial geology', group: 'Geology',
       hint: 'Click the map to identify surface deposits',
-      make: () => arcgis(`${SURFICIAL}/Surficial_Geology_Units/MapServer`, { opacity: 0.55 }),
+      hint: 'Published provincial snapshot (2006 edition)',
+      make: () => geologySnapshotLayer('surficial'),
     },
     {
       id: 'mines', label: 'Historical mines', group: 'Mining',

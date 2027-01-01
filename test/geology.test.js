@@ -35,7 +35,7 @@ test('query reports no mapped units and rejects ArcGIS or HTTP errors', async ()
 test('route rejects invalid layer names and coordinates without upstream calls', async () => {
   let handler;
   let calls = 0;
-  registerGeologyRoutes({ get(route, fn) { assert.equal(route, '/api/geology/:kind'); handler = fn; } }, { fetchImpl: async () => { calls++; } });
+  registerGeologyRoutes({ get(route, fn) { if (route === '/api/geology/:kind') handler = fn; } }, { fetchImpl: async () => { calls++; } });
   for (const [kind, query] of [['constructor', { lat: '44', lng: '-63' }], ['bedrock', { lat: '91', lng: '-63' }], ['bedrock', { lat: ' ', lng: '-63' }], ['surficial', { lat: ['44'], lng: '-63' }], ['bedrock', { lat: '44' }]]) {
     const res = { status(n) { this.code = n; return this; }, json(data) { this.body = data; } };
     await handler({ params: { kind }, query }, res);
@@ -137,5 +137,16 @@ test('geology popup is wide on desktop and fits a narrow map', async () => {
     assert.match(h.map.current.content, new RegExp('width:' + expectedWidth + 'px'));
     assert.equal(h.map.current.options.maxWidth, 440);
     assert.match(h.map.current.content, /max-width:calc\(100vw - 48px\)/);
+  }
+});
+
+test('published geometry identifies both layers at Halifax and no units in open ocean', async () => {
+  const { identifySnapshot } = require('../server/routes/geologySnapshot');
+  for (const kind of ['bedrock','surficial']) {
+    const result = await identifySnapshot(kind,44.65,-63.57);
+    assert.ok(result.units.length > 0);
+    assert.equal(result.source,'snapshot');
+    assert.equal((await identifySnapshot(kind,40,-60)).units.length,0);
+    assert.ok(result.units.every(unit => /^#[0-9a-f]{6}$/.test(unit.fillColor)));
   }
 });
