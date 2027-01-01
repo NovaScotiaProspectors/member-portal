@@ -3600,6 +3600,25 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`NSPA form running at http://localhost:${PORT}`);
   console.log(`  data directory: ${DATA_DIR}`);
   startMembershipSweep();
+  // Explicitly enable only after testing, and use a deliberate historic cut-over.
+  // Retry hourly after failures; the idempotent ledger survives restarts.
+  if (membershipRegistry && process.env.MEMBERSHIP_REGISTRY_AUTO_RECONCILE === 'on' &&
+      process.env.ZEFFY_DAILY_RECONCILE === 'on' && zeffy.configured) {
+    const since = process.env.ZEFFY_RECONCILE_FROM || '';
+    let lastComplete = 0;
+    const run = async () => {
+      if (Date.now() - lastComplete < 24 * 60 * 60 * 1000) return;
+      try {
+        const result = await membershipRegistry.syncPayments(since);
+        if (result.state === 'complete') {
+          lastComplete = Date.now();
+          console.log('Zeffy membership reconciliation complete:', JSON.stringify(result));
+        }
+      } catch { console.warn('Zeffy membership reconciliation incomplete; retry scheduled.'); }
+    };
+    setTimeout(run, 60 * 1000).unref();
+    setInterval(run, 60 * 60 * 1000).unref();
+  }
   startClaimWatch();
   startBackups();
 
