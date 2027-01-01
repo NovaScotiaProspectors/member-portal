@@ -28,8 +28,9 @@ const response = () => ({
   code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; },
 });
 
-function harness({ historic = false, provider = payment } = {}) {
+function harness({ historic = false, provider = payment, renewed = false } = {}) {
   let user = null, receipt = null, linked = false, applies = 0, fetches = 0;
+  if (renewed) { user = { memberId: 'fictional-user', wixMemberId: 'fictional-wix-id', email, firstName: 'Fictional', lastName: 'Member', memberSince: '2025-01-01', membershipStatus: 'active', membershipExpiry: '2027-01-01T03:59:59.999Z', accountStatus: 'active' }; linked = true; }
   const db = {
     eq: (key, value) => key + '=eq.' + value,
     select: async (table, filter) => {
@@ -65,6 +66,13 @@ function harness({ historic = false, provider = payment } = {}) {
   const zeffy = createZeffyService({
     apiKey: 'fictional-api-key', campaigns: { regular: 'fictional-regular' },
     fetchImpl: async (url, opts) => {
+      if (url.includes('/payments?')) {
+        const params = new URL(url).searchParams;
+        assert.equal(params.get('campaign'), 'fictional-regular');
+        assert.equal(params.get('status'), 'succeeded');
+        assert.equal(params.get('created[gte]'), String(Date.parse('2026-12-01T00:00:00Z')/1000));
+        return new Response(JSON.stringify({ data: [provider], has_more: false }));
+      }
       assert.equal(url, 'https://api.zeffy.com/api/v1/payments/' + id);
       assert.equal(opts.headers.Authorization, 'Bearer fictional-api-key');
       fetches++;
@@ -106,7 +114,7 @@ function harness({ historic = false, provider = payment } = {}) {
   }
   async function me() { const res = response(); await handlers.get['/api/me']({user},res); return res.body; }
   async function checkout() { const res = response(); await handlers.post['/api/checkout']({user,body:{plan:'regular'}},res); return res; }
-  return { webhook, profile, me, checkout, counts: () => ({ applies, fetches }), state: () => receipt?.state };
+  return { sync: (dryRun=false) => registry.syncPayments('2026-12-01T00:00:00Z',{dryRun}), webhook, profile, me, checkout, counts: () => ({ applies, fetches }), state: () => receipt?.state };
 }
 
 test('signed pre-signup receipt is reverified at profile completion and bypasses checkout', async () => {
@@ -153,4 +161,41 @@ test('membership page loads the shared Atlantic expiry formatter before renderin
   const html = fs.readFileSync(require('node:path').join(__dirname, '../public/src/pages/membership.html'), 'utf8');
   assert.ok(html.indexOf('/modules/portal.js') >= 0);
   assert.ok(html.indexOf('/modules/portal.js') < html.indexOf('/modules/public-pages.js'));
+});
+
+test('daily catch-up recovers a missed pre-signup webhook and applies exactly once', async () => {
+  const h = harness();
+  assert.equal((await h.sync()).pending, 1);
+  assert.equal((await h.profile()).body.member.membershipStatus, 'active');
+  assert.equal(h.state(), 'applied');
+  assert.equal((await h.sync()).skipped, 1);
+  await h.webhook();
+  assert.equal(h.counts().applies, 1);
+});
+
+test('daily catch-up renews a linked existing member and does not duplicate an applied receipt', async () => {
+  const h = harness({renewed: true});
+  assert.equal((await h.sync()).applied, 1);
+  assert.equal((await h.me()).member.membershipExpiry, '2028-01-01T03:59:59.999Z');
+  assert.equal((await h.sync()).skipped, 1);
+  assert.equal(h.counts().applies, 1);
+});
+
+test('daily catch-up routes ambiguous or refunded payments to review', async () => {
+  const h = harness({renewed: true, provider: {...payment, refund_status: 'partial', refunds: [{amount: 100}]}});
+  assert.equal((await h.sync()).review, 1);
+  assert.equal(h.counts().applies, 0);
+});
+
+test('daily reconciliation read-only preview verifies payment without recording or activating it', async () => {
+  const h=harness({renewed:true});
+  const r=await h.sync(true);
+  assert.equal(r.dryRun,true);
+  assert.equal(r.scanned,1);
+  assert.equal(r.pending,1);
+  assert.equal(h.state(),undefined);
+  assert.equal(h.counts().applies,0);
+  assert.equal((await h.sync()).applied,1);
+  assert.equal((await h.sync(true)).skipped,1);
+  assert.equal(h.counts().applies,1);
 });

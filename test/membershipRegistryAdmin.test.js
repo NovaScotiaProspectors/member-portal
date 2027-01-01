@@ -62,3 +62,15 @@ test('staff Zeffy entry requires canonical receipt, email and independent verifi
   assert.equal(calls[0][1].p_reference,valid.reference.toLowerCase());
   assert.equal(calls[0][1].p_method,'zeffy');
 }));
+
+test('contact and transfer require confirmation, note and exact old identity',()=>harness(async({req,calls})=>{
+  const contact={registryId:1,email:'new@example.invalid',previousEmail:'old@example.invalid',note:'Verified by staff',confirmed:true};
+  const transfer={registryId:1,fromMemberId:'old',toMemberId:'new',note:'Verified by staff',confirmed:true};
+  for(const patch of [{confirmed:false},{note:''},{email:'invalid'},{previousEmail:null}])assert.equal((await req('/contact',{...contact,...patch})).status,400);
+  for(const patch of [{confirmed:false},{note:''},{fromMemberId:''},{toMemberId:'old'}])assert.equal((await req('/transfer',{...transfer,...patch})).status,400);
+  assert.equal((await req('/contact',contact,'member')).status,403);
+  assert.equal((await req('/transfer',transfer,'member')).status,403);
+  assert.equal((await req('/contact',contact)).status,200);
+  assert.equal(calls[0][0],'admin_registry_contact');
+  assert.equal((await req('/sync-preview',{since:'2026-12-01'})).status,503);
+}));

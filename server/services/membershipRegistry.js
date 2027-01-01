@@ -122,7 +122,48 @@ function createMembershipRegistry({ db, zeffy, findUserByEmail, studentVerificat
     return receipts.length > 0;
   }
 
-  return { capture, reconcileAccount, checkoutHold };
+  // Rescan from the approved cut-over date. The existing receipt ledger is
+  // the durable dedupe record; known settled/review receipts are not reapplied.
+  let syncRunning = false;
+  async function syncPayments(since, { dryRun = false } = {}) {
+    if ((!auto && !dryRun) || !zeffy.configured) throw new Error('Automatic payment reconciliation disabled.');
+    if (syncRunning) return { state: 'busy' };
+    const from = Date.parse(since);
+    const through = clock().getTime();
+    if (!Number.isFinite(from) || from > through) throw new Error('Invalid reconciliation start date.');
+    syncRunning = true;
+    const counts = { scanned: 0, applied: 0, pending: 0, review: 0, skipped: 0, ignored: 0 };
+    try {
+      for await (const reference of zeffy.membershipPaymentIds({ from: Math.floor(from / 1000), through: Math.floor(through / 1000) })) {
+        counts.scanned++;
+        const rows = await db.select('membership_payments', 'select=state&' + db.eq('external_reference', reference) + '&payment_method=eq.zeffy&limit=1');
+        if (!dryRun && rows.length && rows[0].state !== 'pending_account') { counts.skipped++; continue; }
+        // Never trust the listing alone: fetch the full payment independently.
+        const result = await zeffy.verifyCompletedWebhook({ type: 'payment.completed', data: { id: reference } });
+        if (!result.ok) {
+          if (!result.ignored) throw new Error('Zeffy payment verification needs review.');
+          if (!dryRun && rows[0]?.state === 'pending_account') await db.rpc('review_membership_payment', { p_reference: reference, p_reason: 'provider_changed' });
+          counts.ignored++;
+          continue;
+        }
+        if (!Number.isSafeInteger(result.payment.created) || result.payment.created * 1000 < Math.floor(from / 1000) * 1000 ||
+            result.payment.created * 1000 > through) throw new Error('Zeffy payment outside reconciliation range.');
+        if (dryRun) {
+          if (rows.length && rows[0].state !== 'pending_account') counts.skipped++;
+          else if (preparePayment(result, {auto:true, now:clock()}).p_candidate) counts.pending++;
+          else counts.review++;
+          continue;
+        }
+        const outcome = await capture(result);
+        if (outcome.state === 'applied') counts.applied++;
+        else if (outcome.state === 'pending_account') counts.pending++;
+        else if (outcome.state === 'review') counts.review++;
+        else counts.skipped++;
+      }
+      return { state: 'complete', ...(dryRun ? { dryRun: true } : {}), ...counts };
+    } finally { syncRunning = false; }
+  }
+  return { capture, reconcileAccount, checkoutHold, syncPayments };
 }
 
 module.exports = { createMembershipRegistry, preparePayment, paidYear };

@@ -18,7 +18,10 @@ begin
   update public.membership_registry set last_name='Mismatch' where registry_id=rid;
   if (public.issue_membership_identity_code(mid,h)->>'state')<>'review' then raise exception 'name mismatch accepted'; end if;
   update public.membership_registry set last_name='Synthetic' where registry_id=rid;
-  if (public.issue_membership_identity_code(mid,h)->>'state')<>'issued' then raise exception 'eligible member rejected'; end if;
+  update public.members set membership_status='active',membership_expiry=now()+interval '1 day' where member_id=mid;
+  if (public.issue_membership_identity_code(mid,h)->>'state')<>'review' then raise exception 'already active account accepted'; end if;
+  update public.members set membership_expiry=now()-interval '1 day' where member_id=mid;
+  if (public.issue_membership_identity_code(mid,h)->>'state')<>'issued' then raise exception 'expired active member rejected'; end if;
   if (public.issue_membership_identity_code(mid,h)->>'state')<>'waiting' then raise exception 'rate limit failed'; end if;
   for n in 1..5 loop
     if (public.confirm_membership_identity_code(mid,repeat('b',64))->>'state')<>'invalid' then raise exception 'wrong code accepted'; end if;
