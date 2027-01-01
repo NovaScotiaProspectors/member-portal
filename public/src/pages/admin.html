@@ -123,16 +123,13 @@
           <div class="prices-toolbar">
             <p class="section-label" style="margin-bottom:0;">Membership Registry</p>
             <button type="button" class="secondary-btn" id="registryRefresh">Refresh</button>
-            <div class="field"><label for="registryExportGroup">Export email list</label><select id="registryExportGroup">
-              <option value="paid">Current paid members</option>
-              <option value="all">All registry members</option>
-              <option value="not-renewed">Past paid, not currently renewed</option>
-              <option value="unlinked">Current paid, no linked login</option>
-            </select></div>
-            <button type="button" class="secondary-btn" id="registryExport" disabled>Download email CSV</button>
+
           </div>
           <p class="form-hint" id="registryStatus" role="status">Loading registry…</p>
           <div id="registryContent" hidden>
+            <details class="registry-section">
+              <summary>Member directory</summary>
+              <div class="registry-section-body">
             <div class="admin-filter-bar">
               <div class="field"><label for="registrySearch">Find member</label><input id="registrySearch" type="search" placeholder="Name, email or membership number"></div>
               <div class="field"><label for="registryYear">Membership year</label><select id="registryYear"><option value="">All years</option></select></div>
@@ -140,9 +137,26 @@
             <div class="admin-table-wrap">
               <table class="admin-table"><thead><tr><th>Member</th><th>Contact</th><th>Portal account</th><th>Paid membership terms</th></tr></thead><tbody id="registryRows"></tbody></table>
             </div>
+              </div>
+            </details>
+            <details class="registry-section">
+              <summary>Export membership email lists</summary>
+              <div class="registry-section-body">
+                <div class="admin-create-grid">
+            <div class="field"><label for="registryExportGroup">Export email list</label><select id="registryExportGroup">
+              <option value="paid">Current paid members</option>
+              <option value="all">All registry members</option>
+              <option value="not-renewed">Past paid, not currently renewed</option>
+              <option value="unlinked">Current paid, no linked login</option>
+            </select></div>
+            <div class="field registry-action"><button type="button" class="secondary-btn" id="registryExport" disabled>Download email CSV</button></div>
+                </div>
+              </div>
+            </details>
 
-            <details class="admin-create-project">
+            <details class="registry-section">
               <summary>Register a member</summary>
+              <div class="registry-section-body">
               <form id="registryCreate" class="admin-create-grid">
                 <div class="field"><label for="registryCreate-firstName">First name</label><input type="text" id="registryCreate-firstName" name="firstName" required maxlength="120"></div>
                 <div class="field"><label for="registryCreate-lastName">Last name</label><input type="text" id="registryCreate-lastName" name="lastName" required maxlength="120"></div>
@@ -151,56 +165,67 @@
                 <div class="field"><label for="registryCreate-phone">Phone</label><input type="text" id="registryCreate-phone" name="phone" maxlength="80"></div>
                 <div class="field"><button class="submit-btn" type="submit">Add member</button></div>
               </form>
+              </div>
             </details>
 
-            <details class="admin-create-project">
+            <details class="registry-section">
               <summary>Link an existing portal account <span id="registryCandidateCount"></span></summary>
+              <div class="registry-section-body">
               <p class="form-hint">Check the person's identity first. Linking keeps their existing portal ID and projects.</p>
               <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Potential portal match</th><th>Registry record</th></tr></thead><tbody id="registryCandidates"></tbody></table></div>
               <form id="registryLink" class="admin-create-grid">
                 <div class="field"><label for="registryLink-registryId">Registry member</label><select id="registryLink-registryId" name="registryId" required></select></div>
                 <div class="field"><label for="registryLink-memberId">Portal account</label><select id="registryLink-memberId" name="memberId" required></select></div>
-                <label class="field full"><span><input type="checkbox" name="confirmed" required> I independently confirmed both records belong to the same person.</span></label>
+                <label class="field full registry-confirm"><input type="checkbox" name="confirmed" required><span>I independently confirmed both records belong to the same person.</span></label>
                 <div class="field"><button class="submit-btn" type="submit">Link account</button></div>
               </form>
+              </div>
             </details>
 
-            <details class="admin-create-project">
+            <details class="registry-section">
               <summary>Edit member contact email</summary>
+              <div class="registry-section-body">
               <p class="form-hint">Changes the registry mailing address only, not the member's Wix login or payment receipts. Verify the new address with the member.</p>
               <form id="registryContact" class="admin-create-grid">
                 <div class="field"><label for="registryContactMember">Registry member</label><select id="registryContactMember" name="registryId" required></select></div>
                 <div class="field"><label for="registryContactEmail">Contact email</label><input id="registryContactEmail" name="email" type="email" maxlength="200"></div>
                 <div class="field full"><label for="registryContactNote">Verification note</label><input id="registryContactNote" name="note" required minlength="5" maxlength="500"></div>
-                <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirmed this contact change with the member.</span></label>
+                <label class="field full registry-confirm"><input type="checkbox" name="confirmed" required><span>I confirmed this contact change with the member.</span></label>
                 <div class="field"><button class="submit-btn" type="submit">Save contact email</button></div>
               </form>
+              </div>
             </details>
-            <details class="admin-create-project">
+            <details class="registry-section">
               <summary>Transfer linked portal account</summary>
+              <div class="registry-section-body">
               <p class="form-hint">Transfer membership access to another existing verified login for the same person. The old login loses paid access; the registry, receipts and terms stay intact. Accounts with saved activity or independent memberships require separate review.</p>
               <form id="registryTransfer" class="admin-create-grid">
                 <div class="field"><label for="registryTransferMember">Linked registry member</label><select id="registryTransferMember" name="registryId" required></select></div>
                 <div class="field"><label for="registryTransferFrom">Current login</label><output id="registryTransferFrom">Choose member</output></div>
                 <div class="field"><label for="registryTransferTo">Replacement login</label><select id="registryTransferTo" name="toMemberId" required></select></div>
                 <div class="field full"><label for="registryTransferNote">Verification note</label><input id="registryTransferNote" name="note" required minlength="5" maxlength="500"></div>
-                <label class="field full"><span><input type="checkbox" name="confirmed" required> I independently confirmed both logins belong to this member and they want to switch.</span></label>
+                <label class="field full registry-confirm"><input type="checkbox" name="confirmed" required><span>I independently confirmed both logins belong to this member and they want to switch.</span></label>
                 <div class="field"><button class="submit-btn" type="submit">Transfer membership access</button></div>
               </form>
+              </div>
             </details>
-            <details class="admin-create-project">
+            <details class="registry-section">
               <summary>Preview Zeffy reconciliation</summary>
+              <div class="registry-section-body">
               <p class="form-hint">Read-only check of successful Zeffy membership payments and existing receipt records. No membership, receipt or payment is changed.</p>
               <form id="registrySyncPreview" class="admin-create-grid">
                 <div class="field"><label for="registrySyncSince">Start date (UTC)</label><input id="registrySyncSince" type="date" name="since" required></div>
                 <div class="field"><button class="submit-btn" type="submit">Run read-only preview</button></div>
               </form>
               <p class="form-hint" id="registrySyncResult" role="status"></p>
+              </div>
             </details>
 
-            <h2>Manual payments</h2>
+            <details class="registry-section">
+              <summary>Manual payments</summary>
+              <div class="registry-section-body">
             <p class="form-hint">Record money already received. This does not charge a member or activate membership until the payment is allocated.</p>
-            <form class="admin-create-project admin-create-grid" id="registryRecord">
+            <form class="admin-create-grid" id="registryRecord">
               <div class="field"><label for="registryRecord-method">Payment method</label><select id="registryRecord-method" name="method"><option value="etransfer">E-transfer</option><option value="cash">Cash</option><option value="cheque">Cheque</option><option value="zeffy">Zeffy (staff verified)</option></select></div>
               <div class="field"><label for="registryRecord-reference">Receipt / reference</label><input type="text" id="registryRecord-reference" name="reference" required maxlength="150" placeholder="Unique receipt or transfer reference"></div>
               <div class="field"><label for="registryRecord-paidDate">Payment date</label><input id="registryRecord-paidDate" name="paidDate" type="date" required></div>
@@ -209,26 +234,34 @@
               <div class="field"><label for="registryAmount">Expected amount (CAD)</label><output id="registryAmount">$35.00</output></div>
               <div class="field"><label for="registryRecord-payer">Payer name</label><input type="text" id="registryRecord-payer" name="payer" maxlength="200"></div>
               <div class="field"><label for="registryRecord-email">Payer email</label><input id="registryRecord-email" name="email" type="email" maxlength="200"></div>
-              <label class="field full" id="registryZeffyVerification" hidden><span><input type="checkbox" name="zeffyVerified"> I checked the original Zeffy payment ID, successful status, membership ticket amounts (excluding donations), recipients and absence of refunds or disputes.</span></label>
-              <label class="field full"><span><input type="checkbox" name="confirmed" required> I confirm the membership dues above were received.</span></label>
+              <label class="field full registry-confirm" id="registryZeffyVerification" hidden><input type="checkbox" name="zeffyVerified"><span>I checked the original Zeffy payment ID, successful status, membership ticket amounts (excluding donations), recipients and absence of refunds or disputes.</span></label>
+              <label class="field full registry-confirm"><input type="checkbox" name="confirmed" required><span>I confirm the membership dues above were received.</span></label>
               <div class="field"><button class="submit-btn" type="submit">Record payment</button></div>
             </form>
 
-            <h2>Payment review <span id="registryReviewCount"></span></h2>
+            </div>
+            </details>
+            <details class="registry-section" id="registryReviewSection">
+              <summary>Payment review <span id="registryReviewCount"></span></summary>
+              <div class="registry-section-body">
             <p class="form-hint">Allocate a verified receipt to its intended members or close it without granting access. Refunds, ambiguous receipts and unsupported amounts must not be approved.</p>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Receipt / method</th><th>Payer</th><th>Amount / quantity</th><th>State</th><th>Action</th></tr></thead><tbody id="registryReviewRows"></tbody></table></div>
-            <form id="registryAllocate" class="admin-create-project admin-create-grid" hidden>
+            <form id="registryAllocate" class="admin-create-grid" hidden>
               <div class="field full"><strong id="registrySelectedPayment"></strong><input name="paymentId" type="hidden"></div>
               <div class="field"><label for="registryAllocate-year">Membership year</label><input id="registryAllocate-year" name="year" type="number" min="2000" max="9998" required></div>
               <div class="field full" id="registryRecipients"></div>
               <div class="field full"><label for="registryAllocate-note">Verification / review note</label><textarea id="registryAllocate-note" name="note" rows="2" minlength="5" maxlength="500" required placeholder="How payment, beneficiaries and status were verified"></textarea></div>
-              <label class="field full"><span><input type="checkbox" name="confirmed" required> I verified this receipt, full amount, category, year, beneficiaries and no refund or dispute. For a closure, I confirm no membership should be granted.</span></label>
+              <label class="field full registry-confirm"><input type="checkbox" name="confirmed" required><span>I verified this receipt, full amount, category, year, beneficiaries and no refund or dispute. For a closure, I confirm no membership should be granted.</span></label>
               <div class="admin-action-group"><button class="submit-btn" type="submit" data-action="allocate">Approve &amp; allocate</button><button class="secondary-btn" type="submit" data-action="close">Close without allocation</button><button class="secondary-btn" type="button" id="registryCancel">Cancel</button></div>
             </form>
 
-            <details class="admin-create-project">
+              </div>
+            </details>
+            <details class="registry-section">
               <summary>Payment ledger</summary>
+              <div class="registry-section-body">
               <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Receipt / method</th><th>Date</th><th>Amount</th><th>State</th><th>Review note</th></tr></thead><tbody id="registryLedger"></tbody></table></div>
+              </div>
             </details>
           </div>
         </div>
