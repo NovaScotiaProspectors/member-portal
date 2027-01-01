@@ -106,7 +106,9 @@
       await api(root+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       showToast(action==='record'?'Payment recorded. Allocate it in the review queue.':'Membership registry updated.','success');
       if(reset)form.reset();updateAmount();
-      await refresh();document.dispatchEvent(new Event('membership-registry-changed'));
+      await refresh();
+      if(action==='record')$('registryReviewSection').open=true;
+      document.dispatchEvent(new Event('membership-registry-changed'));
     }catch(e){showToast(e.message,'error');}
     finally{buttons.forEach((b,i)=>b.disabled=old[i]);}
   }
