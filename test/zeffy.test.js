@@ -88,3 +88,18 @@ test('webhook signature validates raw bytes and timestamp, rejects tampering and
   assert.equal(verifyZeffySignature(body,'',secret,now),false);
   assert.equal(verifyZeffySignature(body,header+',v1='+'0'.repeat(64),secret,now),false);
 });
+
+test('membership payment list follows cursor, validates date and excludes foreign campaign', async () => {
+  const urls = [];
+  const service = createZeffyService({apiKey:'fake', campaigns:{regular:'campaign-a'}, fetchImpl: async url => {
+    const q = new URL(url).searchParams;
+    urls.push(q.get('starting_after'));
+    return new Response(JSON.stringify({data:[{id: urls.length===1?'one':'two',campaign_id:'campaign-a',status:'succeeded',created:15}],has_more:urls.length===1,next_cursor:urls.length===1?'next':null}));
+  }});
+  const ids = [];
+  for await (const id of service.membershipPaymentIds({from:10,through:20})) ids.push(id);
+  assert.deepEqual(ids,['one','two']);
+  assert.deepEqual(urls,[null,'next']);
+  const bad = createZeffyService({apiKey:'fake', campaigns:{regular:'campaign-a'}, fetchImpl: async () => new Response(JSON.stringify({data:[{id:'foreign',campaign_id:'campaign-b',status:'succeeded',created:15}],has_more:false}))});
+  await assert.rejects(async()=>{for await(const id of bad.membershipPaymentIds({from:10,through:20})) void id;},/Unexpected Zeffy payment/);
+});
