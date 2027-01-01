@@ -3362,6 +3362,8 @@ function requireAdminApi(req, res, next) {
 
 registerMembershipRegistryAdmin(app, {
   requireAdminApi, enabled: !!membershipRegistry, db: supabase,
+  protectedEmails: ADMIN_EMAILS,
+  syncPreview: zeffy.configured && membershipRegistry ? since => membershipRegistry.syncPayments(since, { dryRun: true }) : null,
   invalidate: email => { invalidateSessionUser(email); invalidateMemberStates(); },
 });
 
