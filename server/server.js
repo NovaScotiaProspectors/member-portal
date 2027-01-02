@@ -3312,7 +3312,8 @@ app.delete('/api/admin/projects/:id', requireAdminApi, async (req, res) => {
 
 /* ── Backups ───────────────────────────────────────────────────────────── */
 
-const BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// Check hourly so a long-lived server also catches the next Atlantic day.
+const BACKUP_INTERVAL_MS = 60 * 60 * 1000;
 const BACKUP_START_DELAY_MS = 5 * 60 * 1000;
 const BACKUP_KEEP = Number(process.env.BACKUP_KEEP || 7);
 const BACKUP_EMAIL_MAX_BYTES = Number(process.env.BACKUP_EMAIL_MAX_BYTES || 20 * 1024 * 1024);
@@ -3337,8 +3338,8 @@ function startBackups() {
     console.log('  ⓘ Backups disabled (BACKUPS=off).');
     return;
   }
-  setTimeout(() => backupService.runBackup({ kind: 'core' }), BACKUP_START_DELAY_MS).unref();
-  setInterval(() => backupService.runBackup({ kind: 'core' }), BACKUP_INTERVAL_MS).unref();
+  setTimeout(() => backupService.runAutomaticBackup(), BACKUP_START_DELAY_MS).unref();
+  setInterval(() => backupService.runAutomaticBackup(), BACKUP_INTERVAL_MS).unref();
 }
 
 registerBackupRoutes(app, {

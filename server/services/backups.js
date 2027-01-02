@@ -1,3 +1,5 @@
+const { createBackupDayStore, createDailyBackupRunner } = require('./backupSchedule');
+
 function createBackupService({
   backup,
   portal,
@@ -14,6 +16,7 @@ function createBackupService({
 }) {
   async function runBackup({ kind = 'core', email = true } = {}) {
     const startedAt = new Date().toISOString();
+    let deliveryAttempted = false;
     try {
       const made = useSupabase
         ? await backup.createSupabaseBackup({ dataDir, supabase, kind })
@@ -22,6 +25,7 @@ function createBackupService({
 
       let delivery = { sent: false, reason: 'not attempted' };
       if (email && adminEmails.length) {
+        deliveryAttempted = true;
         if (made.bytes > emailMaxBytes) {
           delivery = { sent: false, reason: `archive too large to email (${(made.bytes / 1048576).toFixed(1)} MB)` };
           sendMailIfConfigured({
@@ -54,7 +58,7 @@ function createBackupService({
         emailed: delivery.sent,
         emailNote: delivery.sent ? null : delivery.reason,
       };
-      safely('record backup', () => portal.setSetting('lastBackup', lastBackup));
+      await safely('record backup', () => portal.setSetting('lastBackup', lastBackup));
 
       console.log(
         `backup: ${made.name} (${(made.bytes / 1024).toFixed(0)} KB)` +
@@ -64,7 +68,7 @@ function createBackupService({
       return lastBackup;
     } catch (error) {
       console.error('backup failed:', error.message);
-      return { error: error.message, startedAt };
+      return { error: error.message, startedAt, safeToRetry: !deliveryAttempted };
     }
   }
 
@@ -76,7 +80,12 @@ function createBackupService({
     };
   }
 
-  return { runBackup, listBackups };
+  const runAutomaticBackup = createDailyBackupRunner({
+    dayStore: createBackupDayStore({ portal, supabase, useSupabase }),
+    portal,
+    runBackup,
+  });
+  return { runBackup, runAutomaticBackup, listBackups };
 }
 
 module.exports = { createBackupService };
